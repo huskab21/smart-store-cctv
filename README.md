@@ -30,6 +30,33 @@ Camera (RTSP) ─▶ Frigate (record, detect, zones) ─▶ our services
 
 Дэлгэрэнгүй: [docs/roadmap.md](docs/roadmap.md), [docs/licenses.md](docs/licenses.md).
 
+## Баг ба үүрэг (Team and roles)
+
+5 хүнтэй баг. Хүн бүр 1-р долоо хоногт нэг гаралт (deliverable) хариуцна, дараа нь нэг техник хэсгийг эзэмшинэ.
+A team of 5. Each person owns one Week 1 deliverable, then one technical part.
+
+| # | Role | Week 1 (no product code) | Week 2+ | Owner |
+|---|---|---|---|---|
+| 1 | **Lead / PM** | Plan, class pitch, collect feedback; review and merge PRs | Frigate, cameras, deploy (`deploy/frigate`) | @huskab21 |
+| 2 | **Research** | Compare open-source tools and licences; short legal note; recommend the stack ([docs/research](docs/research/open-source.md)) | Behaviour: tracking, pose, rules (`services/behaviour`) | _TBD_ |
+| 3 | **Customer** | 2+ store-owner interviews ([guide](docs/interviews/guide.md)); find a pilot store and its camera details | Pilot store contact, data collection and labelling, in-store testing | _TBD_ |
+| 4 | **Web** | Landing page with waitlist form, live | Alerts: Telegram bot and alert-review UI (`services/notifier`) | _TBD_ |
+| 5 | **ML** | Test a pretrained detector on sample shelf photos (notebook only); plan the shelf dataset | Empty-shelf model (`services/shelf-monitor`) | _TBD_ |
+
+## 1-р долоо хоног (Week 1 — Idea and feedback)
+
+Product code хараахан бичихгүй: асуудал бодит гэдгийг батална.
+No product code yet: prove the problem is real.
+
+- [ ] 2 client interviews — Customer
+- [ ] Pitch the idea in class, collect feedback — Lead
+- [x] Repo, roles, README ready — Lead
+- [ ] Landing page with waitlist form live — Web
+- [ ] Open-source research and stack recommendation — Research
+- [ ] Shelf-detector feasibility test — ML
+
+Ажлыг [Issues](../../issues) дээр хуваарилна. Work is tracked in Issues.
+
 ## Хувь нэмэр оруулах (Contributing)
 
 [CONTRIBUTING.md](CONTRIBUTING.md)-г уншина уу.
