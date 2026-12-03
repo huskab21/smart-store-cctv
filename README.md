@@ -33,15 +33,15 @@ Camera (RTSP) ─▶ Frigate (record, detect, zones) ─▶ our services
 ## Баг ба үүрэг (Team and roles)
 
 5 хүнтэй баг. Хүн бүр 1-р долоо хоногт нэг гаралт (deliverable) хариуцна, дараа нь нэг техник хэсгийг эзэмшинэ.
-A team of 5. Each person owns one Week 1 deliverable, then one technical part.
+A team of 5. Each person owns one Week 1 deliverable, then one technical part. The 5th member joins soon; roles will be rebalanced then.
 
 | # | Role | Week 1 (no product code) | Week 2+ | Owner |
 |---|---|---|---|---|
 | 1 | **Lead / PM** | Plan, class pitch, collect feedback; review and merge PRs | Frigate, cameras, deploy (`deploy/frigate`) | @huskab21 |
-| 2 | **Research** | Compare open-source tools and licences; short legal note; recommend the stack ([docs/research](docs/research/open-source.md)) | Behaviour: tracking, pose, rules (`services/behaviour`) | _TBD_ |
-| 3 | **Customer** | 2+ store-owner interviews ([guide](docs/interviews/guide.md)); find a pilot store and its camera details | Pilot store contact, data collection and labelling, in-store testing | _TBD_ |
-| 4 | **Web** | Landing page with waitlist form, live | Alerts: Telegram bot and alert-review UI (`services/notifier`) | _TBD_ |
-| 5 | **ML** | Test a pretrained detector on sample shelf photos (notebook only); plan the shelf dataset | Empty-shelf model (`services/shelf-monitor`) | _TBD_ |
+| 2 | **Research** | Compare open-source tools and licences; short legal note; recommend the stack ([docs/research](docs/research/open-source.md)) | Behaviour: tracking, pose, rules (`services/behaviour`) | @batturnarankhuu1-a11y |
+| 3 | **Customer** | 2+ store-owner interviews ([guide](docs/interviews/guide.md)); find a pilot store and its camera details | Pilot store contact, data collection and labelling, in-store testing | @undrakhb |
+| 4 | **Web** | Landing page with waitlist form, live | Alerts: Telegram bot and alert-review UI (`services/notifier`) | @Narbadrakh |
+| 5 | **ML** | Test a pretrained detector on sample shelf photos (notebook only); plan the shelf dataset | Empty-shelf model (`services/shelf-monitor`) | @huskab21 |
 
 ## 1-р долоо хоног (Week 1 — Idea and feedback)
 
