@@ -15,11 +15,15 @@ The system never accuses anyone automatically; a person always makes the final c
 ## Бүтэц (Architecture)
 
 ```
-Camera (RTSP) ─▶ Frigate (record, detect, zones) ─▶ our services
-                                                    ├─ shelf-monitor   (empty shelf model)
-                                                    ├─ behaviour       (tracking + pose + rules)
-                                                    └─ notifier        (Telegram / app alerts)
+MVP (Weeks 2–4): one small app on the store's existing cashier PC
+
+Cameras ─▶ DVR ──(same router)──▶ Cashier PC (our app) ──(internet)──▶ Telegram
+                                     └─ POS keeps running as before
+
+Later (behaviour alerts): a separate mini PC with Frigate + tracking + pose
 ```
+
+MVP: empty-shelf alerts only. The app takes a few snapshots, never continuous video. It only connects outbound and never touches POS data.
 
 | Хэсэг | Хэрэгсэл | Лиценз |
 |---|---|---|

@@ -1,15 +1,42 @@
 # Roadmap
 
-## Phase 1 — Base system (2–3 weeks)
+## Target setup
 
-- [ ] List the store's cameras: brand / model, RTSP support, which ones face shelves.
-- [ ] Choose the PC (CPU with AVX2; GPU or NPU optional).
-- [ ] Run Frigate on one camera, record, draw zones (shelves, checkout, exit).
-- [ ] Telegram notifications for events.
+Most small stores in Mongolia have a **DVR** and a **cashier PC**:
+- The PC runs Windows with average specs and runs the POS program.
+- It is on while the store is open and has internet.
+
+We install one small background program on that PC. No new hardware.
+
+```
+Cameras ─▶ DVR ──(same router)──▶ Cashier PC (our small app) ──(internet)──▶ Telegram
+                                     └─ POS keeps running as before
+```
+
+Rules for the app:
+- Light: a few snapshots, never continuous video.
+- Outbound only: no open ports, no VPN.
+- It never touches POS data.
+
+## Phase 1 — Empty-shelf MVP (Weeks 2–4)
+
+- [ ] Get a snapshot from the DVR per channel (HTTP snapshot API, or one frame from RTSP).
+- [ ] Owner marks shelf zones once (simple setup page).
+- [ ] Every 10–15 min: compare each zone with the last snapshot (pixel diff, free).
+- [ ] Only for changed zones: ask a vision AI model "is this shelf empty?".
+- [ ] Telegram alert with the photo: "Shelf 3 looks empty".
+- [ ] Package as a Windows installer (`.exe`), starts with the PC, runs in the background.
+- [ ] Pilot in one store; count correct / wrong alerts.
+
+## Phase 1b — Own shelf model (later, if AI cost or accuracy needs it)
+
 - [ ] Collect shelf photos (full / half / empty) and label them.
-- [ ] Train the first empty-shelf model and alert when a shelf is empty.
+- [ ] Train a small detector (YOLOX / RTMDet) that runs on the cashier PC.
 
 ## Phase 2 — Suspicious behaviour, rules first (1–2 months)
+
+Needs continuous video, too heavy for the cashier PC: a separate small box (mini PC) with Frigate.
+
 
 - [ ] Track each person with an ID across the store.
 - [ ] Pose keypoints over time (sequences, not single frames).

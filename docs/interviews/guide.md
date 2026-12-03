@@ -15,6 +15,9 @@ Do not put the owner's name, phone or store address in this public repo — use 
 6. Утсандаа мэдэгдэл ирвэл хэн нь хариу үйлдэл хийх вэ?
 7. Ийм систем сард хэдэн төгрөг байвал авч үзэх вэ?
 8. Туршилтад (pilot) оролцох уу? Камерын брэнд, загварыг хэлж өгөх үү?
+9. Кассын компьютер ямар Windows-тэй вэ? Ойролцоогоор хэр хүчин чадалтай вэ? (CPU, RAM)
+10. Кассын компьютер DVR-тэй нэг router (интернэт)-т холбогдсон уу?
+11. Кассын компьютер дээр жижиг программ суулгахыг зөвшөөрөх үү?
 
 ## Notes template
 
@@ -22,6 +25,8 @@ Do not put the owner's name, phone or store address in this public repo — use 
 Store: Store A (type, size)
 Date:
 Cameras: brand / model / count / RTSP?
+DVR: brand / model
+Cashier PC: Windows version / CPU / RAM / same router as DVR?
 Biggest pain (their words):
 Monthly loss estimate:
 What they tried:
