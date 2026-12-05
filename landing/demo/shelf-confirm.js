@@ -14,7 +14,7 @@ import { changedShare } from '../shelf/shelf-diff.js';
  * @typedef {{since: number} & Suspect} Pending
  * @typedef {{ref: Gray | null, refAt: number, clearSince: number | null, pending: Pending | null}} ConfirmState
  * @typedef {{verdict: Verdict, changed: number} & Suspect} ConfirmResult
- * @typedef {{now: number, lms: Landmark[] | null, shelf: Rect | null, isHolding: boolean, suspect: Suspect | null}} ConfirmInput
+ * @typedef {{now: number, people: Landmark[][], shelf: Rect | null, isHolding: boolean, suspect: Suspect | null}} ConfirmInput
  */
 
 export const CONFIRM_DEFAULTS = Object.freeze({
@@ -29,9 +29,13 @@ export const CONFIRM_DEFAULTS = Object.freeze({
 const FIRST_BODY = 11; // shoulders .. knees, the points that can cover the shelf
 const LAST_BODY = 26;
 
-/** True when no visible body point is on or next to the shelf box. @param {Landmark[] | null} lms @param {Rect} shelf @param {typeof CONFIRM_DEFAULTS} [cfg] */
-export function isShelfClear(lms, shelf, cfg = CONFIRM_DEFAULTS) {
-  if (!lms) return true;
+/** True when no visible body point of anyone is on or next to the shelf box. @param {Landmark[][]} people @param {Rect} shelf @param {typeof CONFIRM_DEFAULTS} [cfg] */
+export function isShelfClear(people, shelf, cfg = CONFIRM_DEFAULTS) {
+  return people.every((lms) => isClearOf(lms, shelf, cfg));
+}
+
+/** @param {Landmark[]} lms @param {Rect} shelf @param {typeof CONFIRM_DEFAULTS} cfg */
+function isClearOf(lms, shelf, cfg) {
   const m = cfg.margin;
   const x1 = Math.min(shelf.x1, shelf.x2) - m;
   const x2 = Math.max(shelf.x1, shelf.x2) + m;
@@ -57,10 +61,10 @@ export function createConfirm() {
  * @returns {{state: ConfirmState, result: ConfirmResult | null}}
  */
 export function stepConfirm(prev, input, grab, cfg = CONFIRM_DEFAULTS) {
-  const { now, lms, shelf, isHolding, suspect } = input;
+  const { now, people, shelf, isHolding, suspect } = input;
   if (!shelf) return { state: createConfirm(), result: null };
   const s = { ...prev };
-  s.clearSince = isShelfClear(lms, shelf, cfg) ? (s.clearSince ?? now) : null;
+  s.clearSince = isShelfClear(people, shelf, cfg) ? (s.clearSince ?? now) : null;
   const isSettled = s.clearSince !== null && now - s.clearSince >= cfg.clearMs;
 
   if (suspect && s.ref && !s.pending) s.pending = { since: now, ...suspect };

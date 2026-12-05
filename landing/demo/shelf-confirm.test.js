@@ -35,7 +35,7 @@ function run(frames) {
   let state = createConfirm();
   const results = [];
   for (const f of frames) {
-    const input = { now: f.t, lms: f.lms, shelf: SHELF, isHolding: f.isHolding ?? false, suspect: f.suspect ? SUSPECT : null };
+    const input = { now: f.t, people: f.lms ? [f.lms] : [], shelf: SHELF, isHolding: f.isHolding ?? false, suspect: f.suspect ? SUSPECT : null };
     const out = stepConfirm(state, input, () => f.frame);
     state = out.state;
     if (out.result) results.push(out.result);
@@ -44,9 +44,10 @@ function run(frames) {
 }
 
 test('a person in front of the shelf blocks it, one far away does not', () => {
-  assert.equal(isShelfClear(AT_SHELF, SHELF), false);
-  assert.equal(isShelfClear(AWAY, SHELF), true);
-  assert.equal(isShelfClear(null, SHELF), true);
+  assert.equal(isShelfClear([AT_SHELF], SHELF), false);
+  assert.equal(isShelfClear([AWAY, AWAY], SHELF), true);
+  assert.equal(isShelfClear([], SHELF), true);
+  assert.equal(isShelfClear([AWAY, AT_SHELF], SHELF), false);
 });
 
 test('item gone from the shelf confirms the event', () => {

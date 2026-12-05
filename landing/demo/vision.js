@@ -2,6 +2,7 @@
 // Everything runs on the device; no video leaves the phone.
 
 import { FilesetResolver, ObjectDetector, PoseLandmarker } from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs';
+import { TRACK_DEFAULTS } from './tracks.js';
 
 const WASM_URL = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm';
 const POSE_MODEL = 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task';
@@ -11,7 +12,7 @@ const BAG_LABELS = ['handbag', 'backpack', 'suitcase'];
 /**
  * @typedef {import('./rules.js').Landmark} Landmark
  * @typedef {import('./rules.js').Rect} Rect
- * @typedef {{ detectPose: (video: HTMLVideoElement, ts: number) => Landmark[] | null,
+ * @typedef {{ detectPoses: (video: HTMLVideoElement, ts: number) => Landmark[][],
  *             detectBags: (video: HTMLVideoElement, ts: number) => Rect[] }} Vision
  * @typedef {{originX:number, originY:number, width:number, height:number}} Box
  * @typedef {{boundingBox?: Box}} Detection
@@ -23,7 +24,7 @@ async function createModels(delegate) {
   const pose = await PoseLandmarker.createFromOptions(files, {
     baseOptions: { modelAssetPath: POSE_MODEL, delegate },
     runningMode: 'VIDEO',
-    numPoses: 1,
+    numPoses: TRACK_DEFAULTS.maxPeople,
   });
   const objects = await ObjectDetector.createFromOptions(files, {
     baseOptions: { modelAssetPath: OBJECT_MODEL, delegate },
@@ -45,9 +46,9 @@ export async function loadVision() {
   const { pose, objects } = models;
 
   return {
-    detectPose(video, ts) {
+    detectPoses(video, ts) {
       const result = pose.detectForVideo(video, ts);
-      return result.landmarks[0] ?? null;
+      return result.landmarks;
     },
     detectBags(video, ts) {
       const w = video.videoWidth;
