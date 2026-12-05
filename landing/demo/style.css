@@ -159,3 +159,22 @@ h2 {
   border-radius: 6px;
   margin-left: auto;
 }
+
+.score {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  background: #374151;
+}
+
+.score--warn {
+  background: #b45309;
+}
+
+.score--bad {
+  background: var(--bad);
+}

@@ -5,9 +5,8 @@
 import { readFileSync } from 'node:fs';
 import { DEFAULTS } from '../landing/demo/rules.js';
 import { createTracker, stepFrame, unpackLandmarks } from '../landing/demo/pipeline.js';
-import { createBodyState, stepBody } from '../landing/demo/body-signals.js';
-import { NOSE, createHeadState, stepHead } from '../landing/demo/head-turn.js';
-import { createScore, signalFromEvent, stepScore } from '../landing/demo/score.js';
+import { NOSE } from '../landing/demo/head-turn.js';
+import { createSuspicion, stepSuspicion } from '../landing/demo/suspicion.js';
 import { MARK_WINDOW, scoreAlerts } from './score.mjs';
 
 /**
@@ -80,9 +79,7 @@ const label = (e) => `${e.side.padEnd(5)} ${e.type}${e.place ? ` (${e.place})` :
  */
 function replay(rec, cfg) {
   let tracker = createTracker(0);
-  let score = createScore();
-  let body = createBodyState();
-  let head = createHeadState();
+  let suspicion = createSuspicion();
   let zoneIdx = 0;
   /** @type {EventRow[]} */
   const out = [];
@@ -96,20 +93,11 @@ function replay(rec, cfg) {
     if (lms && frame.n) lms[NOSE] = { x: frame.n[0], y: frame.n[1], visibility: frame.n[2] }; // older recordings have no nose
     const step = stepFrame(tracker, lms, zone.shelf, bags, frame.t, cfg);
     tracker = step.tracker;
-    const bodyStep = stepBody(body, lms, zone.shelf, frame.t);
-    body = bodyStep.state;
-    /** @type {import('../landing/demo/score.js').Signal[]} */
-    const signals = [...bodyStep.signals];
-    const headStep = stepHead(head, lms, frame.t);
-    head = headStep.state;
-    if (headStep.fired) signals.push('head_turn');
     for (const { side, event } of step.events) {
       out.push({ t: frame.t, side, type: event.type, ...(event.type === 'suspicious' ? { place: event.place } : {}) });
-      const signal = signalFromEvent(event);
-      if (signal) signals.push(signal);
     }
-    const scored = stepScore(score, signals, frame.t);
-    score = scored.state;
+    const scored = stepSuspicion(suspicion, lms, zone.shelf, step.events.map((e) => e.event), frame.t);
+    suspicion = scored.state;
     if (scored.alert) scoreAlertTimes.push(frame.t);
   }
   return { events: out, scoreAlertTimes };

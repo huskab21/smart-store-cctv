@@ -1,10 +1,12 @@
 // Phone-camera demo: pick from shelf -> hand to pocket / chest / bag => SUSPICIOUS.
 import { DEFAULTS } from './rules.js';
 import { SIDES, createTracker, stepFrame } from './pipeline.js';
-import { addLog, createStatus, createZoneDrawer, loadZones, saveZones } from './ui.js';
+import { addLog, createStatus, createZoneDrawer, loadZones, saveZones, snapshot } from './ui.js';
 import { drawScene } from './draw.js';
 import { eventText } from './messages.js';
 import { createRecorder } from './recorder.js';
+import { ALERT_THRESHOLD, createSuspicion, stepSuspicion } from './suspicion.js';
+import { createScoreMeter, scoreAlertText } from './score-meter.js';
 
 /** @typedef {import('./rules.js').Rect} Rect @typedef {import('./rules.js').Landmark} Landmark @typedef {import('./rules.js').RuleEvent} RuleEvent */
 
@@ -31,9 +33,11 @@ const recordBtn = /** @type {HTMLButtonElement} */ (byId('record'));
 const markBtn = /** @type {HTMLButtonElement} */ (byId('mark'));
 const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
 const status = createStatus(byId('status'), byId('detail'));
+const meter = createScoreMeter(byId('score'), ALERT_THRESHOLD);
 
 let zones = loadZones();
 let tracker = createTracker(0);
+let suspicion = createSuspicion();
 const recorder = createRecorder();
 /** @type {Rect[]} */
 let autoBags = [];
@@ -64,24 +68,12 @@ function showError(text) {
   errorBox.hidden = false;
 }
 
-/** Small JPEG of the current frame with the overlay, for the event log. */
-function snapshot() {
-  const shot = document.createElement('canvas');
-  shot.width = 320;
-  shot.height = Math.round((320 * canvas.height) / canvas.width);
-  const sctx = shot.getContext('2d');
-  if (!sctx) return null;
-  sctx.drawImage(video, 0, 0, shot.width, shot.height);
-  sctx.drawImage(canvas, 0, 0, shot.width, shot.height);
-  return shot.toDataURL('image/jpeg', 0.7);
-}
-
 /** @param {'left'|'right'} side @param {RuleEvent} event @param {number} now */
 function report(side, event, now) {
   const { text, isSuspicious } = eventText(side, event);
   if (isSuspicious) status.suspicious(text, now);
   else status.normal(text, now);
-  addLog(log, text, isSuspicious, isSuspicious ? snapshot() : null);
+  addLog(log, text, isSuspicious, isSuspicious ? snapshot(video, canvas) : null);
   recorder.addEvent(now, side, event);
 }
 
@@ -135,6 +127,10 @@ function loop(vision) {
     tracker = out.tracker;
     recorder.addFrame(now, lms, autoBags);
     for (const { side, event } of out.events) report(side, event, now);
+    const scored = stepSuspicion(suspicion, lms, zones.shelf, out.events.map((e) => e.event), now);
+    suspicion = scored.state;
+    meter.update(scored.score);
+    if (scored.alert) addLog(log, scoreAlertText(scored.alert), true, snapshot(video, canvas));
     const { body, views } = out;
 
     if (!lms) status.normal('Хүн харагдахгүй байна', now);
