@@ -22,3 +22,14 @@ export function eventText(side, event) {
   };
   return { text: texts[event.type], isSuspicious: false };
 }
+
+const CONFIRM_TEXT = {
+  confirmed: { text: 'Тавиур шалгалт: тавиураас бараа дутсан нь харагдлаа, дохио батлагдлаа', isSuspicious: true },
+  not_confirmed: { text: 'Тавиур шалгалт: тавиур өөрчлөгдөөгүй, бараа буцааж тавьсан эсвэл юу ч аваагүй байж магадгүй', isSuspicious: false },
+  unknown: { text: 'Тавиур шалгалт: хүн тавиурын өмнөөс холдоогүй тул шалгаж чадсангүй', isSuspicious: false },
+};
+
+/** @param {import('./shelf-confirm.js').Verdict} verdict @returns {{text: string, isSuspicious: boolean}} */
+export function confirmText(verdict) {
+  return CONFIRM_TEXT[verdict];
+}
