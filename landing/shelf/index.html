@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="mn">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Хоосон тавиур — шалгалт</title>
+    <link rel="stylesheet" href="../demo/style.css" />
+    <link rel="stylesheet" href="shelf.css" />
+  </head>
+  <body>
+    <header>
+      <h1>Хоосон тавиур шалгах туршилт</h1>
+      <p class="note">Зураг утаснаас гарахгүй, бүх тооцоо утсан дээр явна. Тавиур бүрийг бараа дүүрэн үеийн зурагтай харьцуулна.</p>
+    </header>
+    <main>
+      <div id="stage" class="stage">
+        <canvas id="view" width="640" height="480"></canvas>
+      </div>
+      <p id="detail" class="detail">Камер асаах эсвэл зураг сонгоно уу.</p>
+      <p id="error" class="error" role="alert" hidden></p>
+
+      <div class="controls">
+        <button id="camera" type="button">Камер асаах</button>
+        <label class="file-button">Зураг сонгох<input id="photo" type="file" accept="image/*" hidden /></label>
+        <button id="addZone" type="button" disabled>Тавиур нэмэх</button>
+        <button id="clearZones" type="button" disabled>Арилгах</button>
+        <button id="setReference" type="button" disabled>Дүүрэн үеийнх болгох</button>
+        <button id="check" type="button" disabled>Шалгах</button>
+        <label class="toggle"><input id="auto" type="checkbox" disabled /> 10 сек тутам</label>
+      </div>
+
+      <details class="help">
+        <summary>Хэрхэн ашиглах</summary>
+        <ol>
+          <li>Утсаа тавиурын өмнө хөдөлгөөнгүй тогтоож «Камер асаах» дарна. Эсвэл «Зураг сонгох»-оор бэлэн зураг оруулна.</li>
+          <li>«Тавиур нэмэх» дараад тавиурын нэг давхрыг чирж зурна. Давхар бүрийг тусад нь зур.</li>
+          <li>Бараа дүүрэн үед «Дүүрэн үеийнх болгох» дарна.</li>
+          <li>Бараа авсны дараа «Шалгах» дарна, эсвэл «10 сек тутам»-ыг асаана. Зураг ашиглаж байвал хоосон үеийн зургаа сонгоод «Шалгах» дарна.</li>
+        </ol>
+        <p><b>хоосон байж магадгүй</b>: барааны хүрээ, шошгоны зураас огцом багассан. <b>өөрчлөгдсөн</b>: бараа зөөгдсөн эсвэл хүн, сүүдэр орсон. Гэрэл бага зэрэг өөрчлөгдөхөд хэвийн хэвээр үлдэнэ.</p>
+        <p>Хязгаар: камер хөдөлбөл бүх тавиур «өөрчлөгдсөн» болно. Хүн тавиурын өмнө зогсож байхад бүү шалга.</p>
+      </details>
+
+      <h2>Үр дүн</h2>
+      <ul id="log" class="log"></ul>
+    </main>
+    <script type="module" src="main.js"></script>
+  </body>
+</html>
