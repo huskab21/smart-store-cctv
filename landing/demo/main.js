@@ -4,6 +4,7 @@ import { SIDES, createTracker, stepFrame } from './pipeline.js';
 import { addLog, createStatus, createZoneDrawer, loadZones, saveZones, snapshot } from './ui.js';
 import { drawScene } from './draw.js';
 import { eventText } from './messages.js';
+import { createShelfWatch } from './shelf-watch.js';
 import { createRecorder } from './recorder.js';
 import { ALERT_THRESHOLD, createSuspicion, stepSuspicion } from './suspicion.js';
 import { createScoreMeter, scoreAlertText } from './score-meter.js';
@@ -38,6 +39,7 @@ const meter = createScoreMeter(byId('score'), ALERT_THRESHOLD);
 let zones = loadZones();
 let tracker = createTracker(0);
 let suspicion = createSuspicion();
+const shelfWatch = createShelfWatch(video);
 const recorder = createRecorder();
 /** @type {Rect[]} */
 let autoBags = [];
@@ -127,6 +129,8 @@ function loop(vision) {
     tracker = out.tracker;
     recorder.addFrame(now, lms, autoBags);
     for (const { side, event } of out.events) report(side, event, now);
+    const shelfNote = shelfWatch({ now, lms, shelf: zones.shelf, isHolding }, out.events);
+    if (shelfNote) addLog(log, shelfNote.text, shelfNote.isSuspicious, shelfNote.isSuspicious ? snapshot(video, canvas) : null);
     const scored = stepSuspicion(suspicion, lms, zones.shelf, out.events.map((e) => e.event), now);
     suspicion = scored.state;
     meter.update(scored.score);
