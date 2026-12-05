@@ -1,0 +1,23 @@
+.stage canvas {
+  touch-action: none;
+}
+
+.file-button,
+.toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.file-button {
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--panel);
+  border: 1px solid #2b303a;
+}
+
+.toggle {
+  color: var(--muted);
+  padding: 10px 4px;
+}
