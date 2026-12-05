@@ -1,12 +1,12 @@
 // Phone-camera demo: pick from shelf -> hand to pocket / chest / bag => SUSPICIOUS.
 import { DEFAULTS } from './rules.js';
-import { SIDES, createTracker, stepFrame } from './pipeline.js';
+import { createTracks, isAnyHolding, stepTracks } from './tracks.js';
 import { addLog, createStatus, createZoneDrawer, loadZones, saveZones, snapshot } from './ui.js';
 import { drawScene } from './draw.js';
 import { eventText } from './messages.js';
 import { createShelfWatch } from './shelf-watch.js';
 import { createRecorder } from './recorder.js';
-import { ALERT_THRESHOLD, createSuspicion, stepSuspicion } from './suspicion.js';
+import { ALERT_THRESHOLD } from './suspicion.js';
 import { createScoreMeter, scoreAlertText } from './score-meter.js';
 
 /** @typedef {import('./rules.js').Rect} Rect @typedef {import('./rules.js').Landmark} Landmark @typedef {import('./rules.js').RuleEvent} RuleEvent */
@@ -37,8 +37,7 @@ const status = createStatus(byId('status'), byId('detail'));
 const meter = createScoreMeter(byId('score'), ALERT_THRESHOLD);
 
 let zones = loadZones();
-let tracker = createTracker(0);
-let suspicion = createSuspicion();
+let tracks = createTracks();
 const shelfWatch = createShelfWatch(video);
 const recorder = createRecorder();
 /** @type {Rect[]} */
@@ -70,13 +69,14 @@ function showError(text) {
   errorBox.hidden = false;
 }
 
-/** @param {'left'|'right'} side @param {RuleEvent} event @param {number} now */
-function report(side, event, now) {
-  const { text, isSuspicious } = eventText(side, event);
+/** @param {'left'|'right'} side @param {RuleEvent} event @param {number} now @param {number} who @param {string} tag */
+function report(side, event, now, who, tag) {
+  const { text: raw, isSuspicious } = eventText(side, event);
+  const text = tag + raw;
   if (isSuspicious) status.suspicious(text, now);
   else status.normal(text, now);
   addLog(log, text, isSuspicious, isSuspicious ? snapshot(video, canvas) : null);
-  recorder.addEvent(now, side, event);
+  recorder.addEvent(now, side, event, who);
 }
 
 async function toggleRecording() {
@@ -106,15 +106,15 @@ function loop(vision) {
     lastTs = now;
     frameNo += 1;
 
-    /** @type {Landmark[] | null} */
-    let lms;
+    /** @type {Landmark[][]} */
+    let poses;
     try {
-      lms = vision.detectPose(video, now);
+      poses = vision.detectPoses(video, now);
     } catch {
       if (errorBox.hidden) showError('Хүн илрүүлэх загвар алдаа өглөө. Хуудсаа дахин ачаална уу.');
       return;
     }
-    const isHolding = SIDES.some((s) => tracker.hands[s].phase === 'holding');
+    const isHolding = isAnyHolding(tracks);
     if (isHolding && frameNo % BAG_EVERY_N_FRAMES === 0) {
       const found = vision.detectBags(video, now);
       if (found.length > 0) {
@@ -125,21 +125,23 @@ function loop(vision) {
     if (now - bagsSeenAt > BAG_HOLD_MS) autoBags = [];
     const bags = zones.bag ? [zones.bag, ...autoBags] : autoBags;
 
-    const out = stepFrame(tracker, lms, zones.shelf, bags, now, DEFAULTS);
-    tracker = out.tracker;
-    recorder.addFrame(now, lms, autoBags);
-    for (const { side, event } of out.events) report(side, event, now);
-    const shelfNote = shelfWatch({ now, lms, shelf: zones.shelf, isHolding }, out.events);
+    const out = stepTracks(tracks, poses, zones.shelf, bags, now, DEFAULTS);
+    tracks = out.tracks;
+    const { people } = out;
+    recorder.addFrame(now, poses, autoBags);
+    const tagOf = (/** @type {number} */ id) => (people.length > 1 ? `Хүн ${id} · ` : '');
+    for (const p of people) {
+      for (const { side, event } of p.events) report(side, event, now, p.id, tagOf(p.id));
+      if (p.alert) addLog(log, tagOf(p.id) + scoreAlertText(p.alert), true, snapshot(video, canvas));
+    }
+    const shelfNote = shelfWatch({ now, people: poses, shelf: zones.shelf, isHolding }, people.flatMap((p) => p.events));
     if (shelfNote) addLog(log, shelfNote.text, shelfNote.isSuspicious, shelfNote.isSuspicious ? snapshot(video, canvas) : null);
-    const scored = stepSuspicion(suspicion, lms, zones.shelf, out.events.map((e) => e.event), now);
-    suspicion = scored.state;
-    meter.update(scored.score);
-    if (scored.alert) addLog(log, scoreAlertText(scored.alert), true, snapshot(video, canvas));
-    const { body, views } = out;
+    meter.update(Math.max(0, ...people.map((p) => p.score)));
 
-    if (!lms) status.normal('Хүн харагдахгүй байна', now);
+    if (poses.length === 0) status.normal('Хүн харагдахгүй байна', now);
     else if (!zones.shelf) status.normal('Эхлээд «Тавиур зурах»-аар тавиураа зурна уу', now);
-    drawScene(ctx, { shelf: zones.shelf, bags, draft: drawer.getDraft(), lms, body, hands: views });
+    const views = people.map((p) => ({ lms: p.lms, body: p.body, hands: p.views, label: people.length > 1 ? `Хүн ${p.id}` : '' }));
+    drawScene(ctx, { shelf: zones.shelf, bags, draft: drawer.getDraft(), people: views });
   };
   requestAnimationFrame(tick);
 }
