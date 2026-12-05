@@ -145,3 +145,15 @@ export function addLog(list, text, isBad, snapshotUrl) {
   list.prepend(item);
   while (list.children.length > LOG_LIMIT) list.lastElementChild?.remove();
 }
+
+/** Small JPEG of the current frame with the overlay, for the event log. @param {HTMLVideoElement} video @param {HTMLCanvasElement} canvas */
+export function snapshot(video, canvas) {
+  const shot = document.createElement('canvas');
+  shot.width = 320;
+  shot.height = Math.round((320 * canvas.height) / canvas.width);
+  const sctx = shot.getContext('2d');
+  if (!sctx) return null;
+  sctx.drawImage(video, 0, 0, shot.width, shot.height);
+  sctx.drawImage(canvas, 0, 0, shot.width, shot.height);
+  return shot.toDataURL('image/jpeg', 0.7);
+}
