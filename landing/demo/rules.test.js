@@ -57,6 +57,23 @@ test('suspicious fires once per concealment', () => {
   assert.deepEqual(run([['shelf', 400], ['pocket', 3000]]), ['picked', 'suspicious:pocket']);
 });
 
+test('one-frame loss of the hand does not reset the pocket dwell', () => {
+  assert.deepEqual(run([['shelf', 400], ['pocket', 250], ['none', 100], ['pocket', 250]]), ['picked', 'suspicious:pocket']);
+});
+
+test('a long loss of the hand still resets the dwell', () => {
+  assert.deepEqual(run([['shelf', 400], ['pocket', 250], ['none', 400], ['pocket', 250]]), ['picked']);
+});
+
+test('no normal pocket event right after an alert', () => {
+  assert.deepEqual(run([['shelf', 400], ['pocket', 500], ['none', 300], ['pocket', 800]]), ['picked', 'suspicious:pocket']);
+  assert.deepEqual(run([['shelf', 400], ['pocket', 500], ['none', 1500], ['pocket', 800]]), [
+    'picked',
+    'suspicious:pocket',
+    'hand_in_pocket',
+  ]);
+});
+
 /** Upright person: shoulders y=0.3, hips y=0.6, x 0.4..0.6. */
 function person() {
   const lms = Array.from({ length: 33 }, () => ({ x: 0, y: 0, visibility: 0 }));
@@ -85,4 +102,21 @@ test('handPoint ignores low-visibility wrist', () => {
   assert.equal(handPoint(lms, 'left'), null);
   lms[LM.L_WRIST].visibility = 0.9;
   assert.deepEqual(handPoint(lms, 'left'), { x: 0.5, y: 0.5 });
+});
+
+test('while holding, pocket wins over an overlapping shelf box', () => {
+  const body = bodyZones(person());
+  const shelf = { x1: 0.3, y1: 0.2, x2: 0.95, y2: 0.8 }; // person stands in front of the shelf
+  assert.equal(classifyZone({ x: 0.42, y: 0.63 }, body, shelf, [], false), 'shelf');
+  assert.equal(classifyZone({ x: 0.42, y: 0.63 }, body, shelf, [], true), 'pocket');
+  assert.equal(classifyZone({ x: 0.8, y: 0.3 }, body, shelf, [], true), 'shelf');
+});
+
+test('side view keeps a usable chest box', () => {
+  const lms = person();
+  for (const i of [LM.L_SHOULDER, LM.R_SHOULDER, LM.L_HIP, LM.R_HIP]) lms[i].x = 0.5;
+  const body = bodyZones(lms);
+  assert.ok(body);
+  assert.ok(body.chest.x2 - body.chest.x1 >= 0.5 * 0.3 - 1e-9);
+  assert.equal(classifyZone({ x: 0.55, y: 0.45 }, body, null, []), 'chest');
 });
