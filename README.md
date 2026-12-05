@@ -34,6 +34,24 @@ MVP: empty-shelf alerts only. The app takes a few snapshots, never continuous vi
 
 Дэлгэрэнгүй: [docs/roadmap.md](docs/roadmap.md), [docs/licenses.md](docs/licenses.md).
 
+## Туршилт (Demos)
+
+Хоёр туршилт утасны хөтөч дээр шууд ажиллана. Зураг, бичлэг төхөөрөмжөөс гарахгүй.
+
+| Хуудас | Юу хийдэг | Код |
+|---|---|---|
+| https://smart-store-cctv.vercel.app/demo/ | Бараа аваад халаас, өвөр, уутанд хийхийг биеийн цэгээр (MediaPipe pose) таньж, дүрэм ба оноогоор дохио өгнө. Бичлэг хийж JSON татаж болно. | `landing/demo/` |
+| https://smart-store-cctv.vercel.app/shelf/ | Тавиурын давхар бүрийг дүүрэн үеийн зурагтай харьцуулж, хоосорсон эсэхийг тэмдэглэнэ. | `landing/shelf/` |
+
+Шалгах:
+
+```sh
+node --test landing/demo/*.test.js landing/shelf/*.test.js tools/*.test.mjs
+node tools/replay.mjs recording-....json   # rule vs score recall, false alarms per hour
+```
+
+Бичлэгийн өдрийн заавар: [docs/pilot/recording-session.md](docs/pilot/recording-session.md).
+
 ## Баг ба үүрэг (Team and roles)
 
 5 хүнтэй баг. Хүн бүр 1-р долоо хоногт нэг гаралт (deliverable) хариуцна, дараа нь нэг техник хэсгийг эзэмшинэ.
