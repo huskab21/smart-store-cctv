@@ -1,0 +1,161 @@
+:root {
+  --bg: #0f1115;
+  --panel: #1a1d24;
+  --text: #e8eaf0;
+  --muted: #9aa0ad;
+  --ok: #16a34a;
+  --bad: #dc2626;
+  --accent: #3b82f6;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  padding: 0 16px 32px;
+  background: var(--bg);
+  color: var(--text);
+  font: 16px/1.45 system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+header h1 {
+  font-size: 1.15rem;
+  margin: 16px 0 4px;
+}
+
+.note,
+.detail {
+  color: var(--muted);
+  font-size: 0.9rem;
+  margin: 4px 0 12px;
+}
+
+.stage {
+  position: relative;
+  width: 100%;
+  max-width: 960px;
+  aspect-ratio: 4 / 3;
+  background: #000;
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.stage video,
+.stage canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.stage.is-drawing canvas {
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.status {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  background: #374151;
+}
+
+.status--ok {
+  background: var(--ok);
+}
+
+.status--bad {
+  background: var(--bad);
+  animation: pulse 0.8s ease-in-out infinite alternate;
+}
+
+@keyframes pulse {
+  to {
+    transform: scale(1.08);
+  }
+}
+
+.error {
+  background: #451a1a;
+  border: 1px solid var(--bad);
+  padding: 10px 12px;
+  border-radius: 8px;
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0 16px;
+}
+
+button {
+  flex: 1 1 140px;
+  min-height: 44px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  font-size: 1rem;
+}
+
+button#start {
+  background: var(--accent);
+}
+
+button.is-active {
+  outline: 2px solid var(--accent);
+}
+
+button:disabled {
+  opacity: 0.45;
+}
+
+.help {
+  background: var(--panel);
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-size: 0.92rem;
+}
+
+h2 {
+  font-size: 1rem;
+  margin: 20px 0 8px;
+}
+
+.log {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.log li {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--panel);
+  font-size: 0.92rem;
+}
+
+.log li.is-bad {
+  color: #fca5a5;
+  font-weight: 600;
+}
+
+.log time {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.log img {
+  width: 96px;
+  border-radius: 6px;
+  margin-left: auto;
+}

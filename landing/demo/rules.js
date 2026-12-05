@@ -1,0 +1,155 @@
+// Pure rules for the concealment demo: no DOM, no MediaPipe.
+// Coordinates are normalised (0..1) image coordinates, as MediaPipe returns them.
+
+/** MediaPipe Pose landmark indices used here. */
+export const LM = Object.freeze({
+  L_SHOULDER: 11,
+  R_SHOULDER: 12,
+  L_WRIST: 15,
+  R_WRIST: 16,
+  L_INDEX: 19,
+  R_INDEX: 20,
+  L_HIP: 23,
+  R_HIP: 24,
+});
+
+export const DEFAULTS = Object.freeze({
+  minVisibility: 0.5,
+  shelfDwellMs: 300, // hand must stay this long in the shelf to count as "picked"
+  concealDwellMs: 400, // hand must stay this long in pocket/chest/bag (arm swing is shorter)
+  pocketDwellMs: 600, // empty hand in pocket this long => "hand in pocket (normal)"
+  holdTimeoutMs: 8000, // item still in hand after this => forget it (normal shopping)
+  pocketRadius: 0.22, // × torso height (smaller = fewer "hands on hips" hits)
+  pocketDrop: 0.12, // pocket centre below the hip, × torso height
+  chestShrink: 0.2, // chest box is the torso box shrunk by this share on each side
+});
+
+/**
+ * @typedef {{x:number, y:number, visibility?:number}} Landmark
+ * @typedef {{x:number, y:number}} Point
+ * @typedef {{x1:number, y1:number, x2:number, y2:number}} Rect
+ * @typedef {{cx:number, cy:number, r:number}} Circle
+ * @typedef {{pockets: Circle[], chest: Rect}} BodyZones
+ * @typedef {'shelf'|'pocket'|'chest'|'bag'|'none'} Zone
+ * @typedef {'pocket'|'chest'|'bag'} HidePlace
+ * @typedef {{phase:'idle'|'holding', zone:Zone, zoneSince:number, fired:boolean, holdingSince:number, leftShelf:boolean}} HandState
+ * @typedef {{type:'picked'}|{type:'put_back'}|{type:'hold_timeout'}|{type:'hand_in_pocket'}|{type:'suspicious', place:HidePlace}} RuleEvent
+ */
+
+/** @param {Landmark | undefined} lm @param {number} minVis */
+function isVisible(lm, minVis) {
+  return lm !== undefined && (lm.visibility ?? 1) >= minVis;
+}
+
+/**
+ * Hand point = middle of wrist and index knuckle (closer to where the item is held).
+ * @param {Landmark[]} lms @param {'left'|'right'} side @param {number} [minVis]
+ * @returns {Point | null}
+ */
+export function handPoint(lms, side, minVis = DEFAULTS.minVisibility) {
+  const wrist = lms[side === 'left' ? LM.L_WRIST : LM.R_WRIST];
+  const index = lms[side === 'left' ? LM.L_INDEX : LM.R_INDEX];
+  if (!isVisible(wrist, minVis)) return null;
+  if (!isVisible(index, minVis)) return { x: wrist.x, y: wrist.y };
+  return { x: (wrist.x + index.x) / 2, y: (wrist.y + index.y) / 2 };
+}
+
+/**
+ * Pocket circles near each hip and a chest box inside the torso.
+ * @param {Landmark[]} lms @param {typeof DEFAULTS} [cfg]
+ * @returns {BodyZones | null}
+ */
+export function bodyZones(lms, cfg = DEFAULTS) {
+  const ls = lms[LM.L_SHOULDER];
+  const rs = lms[LM.R_SHOULDER];
+  const lh = lms[LM.L_HIP];
+  const rh = lms[LM.R_HIP];
+  const v = cfg.minVisibility;
+  if (!isVisible(ls, v) || !isVisible(rs, v) || !isVisible(lh, v) || !isVisible(rh, v)) return null;
+
+  const torso = Math.hypot((ls.x + rs.x) / 2 - (lh.x + rh.x) / 2, (ls.y + rs.y) / 2 - (lh.y + rh.y) / 2);
+  if (torso < 0.02) return null;
+
+  const r = cfg.pocketRadius * torso;
+  const drop = cfg.pocketDrop * torso;
+  const pockets = [lh, rh].map((h) => ({ cx: h.x, cy: h.y + drop, r }));
+
+  const x1 = Math.min(ls.x, rs.x, lh.x, rh.x);
+  const x2 = Math.max(ls.x, rs.x, lh.x, rh.x);
+  const y1 = Math.min(ls.y, rs.y);
+  const y2 = Math.max(lh.y, rh.y);
+  const sx = (x2 - x1) * cfg.chestShrink;
+  const sy = (y2 - y1) * cfg.chestShrink;
+  return { pockets, chest: { x1: x1 + sx, y1: y1 + sy, x2: x2 - sx, y2: y2 - sy } };
+}
+
+/** @param {Point} p @param {Rect} r */
+export function inRect(p, r) {
+  return p.x >= Math.min(r.x1, r.x2) && p.x <= Math.max(r.x1, r.x2) && p.y >= Math.min(r.y1, r.y2) && p.y <= Math.max(r.y1, r.y2);
+}
+
+/** @param {Point} p @param {Circle} c */
+export function inCircle(p, c) {
+  return Math.hypot(p.x - c.cx, p.y - c.cy) <= c.r;
+}
+
+/**
+ * Which zone the hand is in. Shelf wins, then bag, then pocket, then chest.
+ * @param {Point | null} hand @param {BodyZones | null} body @param {Rect | null} shelf @param {Rect[]} bags
+ * @returns {Zone}
+ */
+export function classifyZone(hand, body, shelf, bags) {
+  if (!hand) return 'none';
+  if (shelf && inRect(hand, shelf)) return 'shelf';
+  if (bags.some((b) => inRect(hand, b))) return 'bag';
+  if (body?.pockets.some((c) => inCircle(hand, c))) return 'pocket';
+  if (body && inRect(hand, body.chest)) return 'chest';
+  return 'none';
+}
+
+/** @param {number} now @returns {HandState} */
+export function createHandState(now = 0) {
+  return { phase: 'idle', zone: 'none', zoneSince: now, fired: false, holdingSince: 0, leftShelf: false };
+}
+
+/**
+ * One step of the per-hand state machine.
+ * idle --(dwell in shelf)--> holding --(dwell in pocket/chest/bag)--> SUSPICIOUS
+ * holding --(back to shelf)--> put back; holding --(timeout)--> idle.
+ * @param {HandState} prev @param {Zone} zone @param {number} now @param {typeof DEFAULTS} [cfg]
+ * @returns {{state: HandState, event: RuleEvent | null}}
+ */
+export function stepHand(prev, zone, now, cfg = DEFAULTS) {
+  const s = { ...prev };
+  if (zone !== s.zone) {
+    s.zone = zone;
+    s.zoneSince = now;
+    s.fired = false;
+  }
+  const dwell = now - s.zoneSince;
+
+  if (s.phase === 'idle') {
+    if (s.fired) return { state: s, event: null };
+    if (zone === 'shelf' && dwell >= cfg.shelfDwellMs) {
+      return { state: { ...s, fired: true, phase: 'holding', holdingSince: now, leftShelf: false }, event: { type: 'picked' } };
+    }
+    if (zone === 'pocket' && dwell >= cfg.pocketDwellMs) {
+      return { state: { ...s, fired: true }, event: { type: 'hand_in_pocket' } };
+    }
+    return { state: s, event: null };
+  }
+
+  if (zone !== 'shelf') s.leftShelf = true;
+  if (s.fired) return { state: s, event: null };
+
+  if (zone === 'shelf' && s.leftShelf && dwell >= cfg.shelfDwellMs) {
+    return { state: { ...s, fired: true, phase: 'idle' }, event: { type: 'put_back' } };
+  }
+  if ((zone === 'pocket' || zone === 'chest' || zone === 'bag') && dwell >= cfg.concealDwellMs) {
+    return { state: { ...s, fired: true, phase: 'idle' }, event: { type: 'suspicious', place: zone } };
+  }
+  if (zone !== 'shelf' && now - s.holdingSince > cfg.holdTimeoutMs) {
+    return { state: { ...s, phase: 'idle' }, event: { type: 'hold_timeout' } };
+  }
+  return { state: s, event: null };
+}

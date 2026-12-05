@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="mn">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Сэжигтэй үйлдэл — демо</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header>
+      <h1>Сэжигтэй үйлдэл илрүүлэх демо</h1>
+      <p class="note">Видео утаснаас гарахгүй, бүх тооцоо утсан дээр явна. Систем зөвхөн «сэжигтэй» гэж тэмдэглэнэ, хулгай гэж дүгнэхгүй.</p>
+    </header>
+    <main>
+      <div id="stage" class="stage">
+        <video id="video" playsinline muted></video>
+        <canvas id="overlay"></canvas>
+        <div id="status" class="status status--idle">Унтраатай</div>
+      </div>
+      <p id="detail" class="detail">«Эхлэх» товчийг дарна уу.</p>
+      <p id="error" class="error" role="alert" hidden></p>
+
+      <div class="controls">
+        <button id="start" type="button">Эхлэх</button>
+        <button id="drawShelf" type="button" disabled>Тавиур зурах</button>
+        <button id="drawBag" type="button" disabled>Уут зурах</button>
+        <button id="clearZones" type="button" disabled>Арилгах</button>
+      </div>
+
+      <details class="help">
+        <summary>Хэрхэн ашиглах</summary>
+        <ol>
+          <li>Утсаа тавиур дээр тогтоо. Тавиур болон хүний бүх бие (мөрнөөс өвдөг хүртэл) хажуу талаас харагдах ёстой.</li>
+          <li>«Тавиур зурах»-ыг дараад дэлгэц дээр тавиурын хэсгийг чирж зур.</li>
+          <li>Гялгар уут шалан дээр байвал «Уут зурах»-аар зур. Гар цүнх, үүргэвчийг систем өөрөө олно.</li>
+          <li>Туршилт: тавиураас юм аваад халаас, өвөр эсвэл цүнхэндээ хий. Статус <b>СЭЖИГТЭЙ</b> болно.</li>
+          <li>Хоосон гараа халаасандаа хийвэл <b>ХЭВИЙН</b> хэвээр үлдэнэ. Барааг буцааж тавибал мөн хэвийн.</li>
+        </ol>
+        <p>Хязгаар: нэг л хүн харна. Гарт бараа байгаа эсэхийг шалгахгүй, зөвхөн гарын хөдөлгөөнийг дагана.</p>
+      </details>
+
+      <h2>Үйл явдал</h2>
+      <ul id="log" class="log"></ul>
+    </main>
+    <script type="module" src="main.js"></script>
+  </body>
+</html>
