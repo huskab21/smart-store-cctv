@@ -22,6 +22,9 @@ export const DEFAULTS = Object.freeze({
   pocketRadius: 0.22, // × torso height (smaller = fewer "hands on hips" hits)
   pocketDrop: 0.12, // pocket centre below the hip, × torso height
   chestShrink: 0.2, // chest box is the torso box shrunk by this share on each side
+  minChestWidth: 0.5, // × torso height; keeps the chest box usable in side views
+  dropGraceMs: 200, // a hand lost for less than this keeps its zone (one-frame misses)
+  cooldownMs: 1500, // after an alert, ignore idle events this long (no 'normal pocket' right after it)
 });
 
 /**
@@ -32,7 +35,7 @@ export const DEFAULTS = Object.freeze({
  * @typedef {{pockets: Circle[], chest: Rect}} BodyZones
  * @typedef {'shelf'|'pocket'|'chest'|'bag'|'none'} Zone
  * @typedef {'pocket'|'chest'|'bag'} HidePlace
- * @typedef {{phase:'idle'|'holding', zone:Zone, zoneSince:number, fired:boolean, holdingSince:number, leftShelf:boolean}} HandState
+ * @typedef {{phase:'idle'|'holding', zone:Zone, zoneSince:number, lastSeen:number, fired:boolean, holdingSince:number, leftShelf:boolean, cooldownUntil:number}} HandState
  * @typedef {{type:'picked'}|{type:'put_back'}|{type:'hold_timeout'}|{type:'hand_in_pocket'}|{type:'suspicious', place:HidePlace}} RuleEvent
  */
 
@@ -80,7 +83,12 @@ export function bodyZones(lms, cfg = DEFAULTS) {
   const y2 = Math.max(lh.y, rh.y);
   const sx = (x2 - x1) * cfg.chestShrink;
   const sy = (y2 - y1) * cfg.chestShrink;
-  return { pockets, chest: { x1: x1 + sx, y1: y1 + sy, x2: x2 - sx, y2: y2 - sy } };
+  const chest = { x1: x1 + sx, y1: y1 + sy, x2: x2 - sx, y2: y2 - sy };
+  // Side view: shoulders and hips line up, so the box collapses. Widen it around its centre.
+  const minHalf = (cfg.minChestWidth * torso) / 2;
+  const mid = (chest.x1 + chest.x2) / 2;
+  if (chest.x2 - chest.x1 < 2 * minHalf) Object.assign(chest, { x1: mid - minHalf, x2: mid + minHalf });
+  return { pockets, chest };
 }
 
 /** @param {Point} p @param {Rect} r */
@@ -94,33 +102,41 @@ export function inCircle(p, c) {
 }
 
 /**
- * Which zone the hand is in. Shelf wins, then bag, then pocket, then chest.
+ * Which zone the hand is in. Shelf wins for an empty hand; while holding an item the hiding
+ * places win, because a person standing in front of the shelf overlaps the shelf box.
  * @param {Point | null} hand @param {BodyZones | null} body @param {Rect | null} shelf @param {Rect[]} bags
+ * @param {boolean} [isHolding]
  * @returns {Zone}
  */
-export function classifyZone(hand, body, shelf, bags) {
+export function classifyZone(hand, body, shelf, bags, isHolding = false) {
   if (!hand) return 'none';
-  if (shelf && inRect(hand, shelf)) return 'shelf';
+  const inShelf = shelf !== null && inRect(hand, shelf);
+  if (inShelf && !isHolding) return 'shelf';
   if (bags.some((b) => inRect(hand, b))) return 'bag';
   if (body?.pockets.some((c) => inCircle(hand, c))) return 'pocket';
   if (body && inRect(hand, body.chest)) return 'chest';
-  return 'none';
+  return inShelf ? 'shelf' : 'none';
 }
 
 /** @param {number} now @returns {HandState} */
 export function createHandState(now = 0) {
-  return { phase: 'idle', zone: 'none', zoneSince: now, fired: false, holdingSince: 0, leftShelf: false };
+  return { phase: 'idle', zone: 'none', zoneSince: now, lastSeen: now, fired: false, holdingSince: 0, leftShelf: false, cooldownUntil: 0 };
 }
 
 /**
  * One step of the per-hand state machine.
  * idle --(dwell in shelf)--> holding --(dwell in pocket/chest/bag)--> SUSPICIOUS
  * holding --(back to shelf)--> put back; holding --(timeout)--> idle.
- * @param {HandState} prev @param {Zone} zone @param {number} now @param {typeof DEFAULTS} [cfg]
+ * @param {HandState} prev @param {Zone} rawZone @param {number} now @param {typeof DEFAULTS} [cfg]
  * @returns {{state: HandState, event: RuleEvent | null}}
  */
-export function stepHand(prev, zone, now, cfg = DEFAULTS) {
+export function stepHand(prev, rawZone, now, cfg = DEFAULTS) {
   const s = { ...prev };
+  // Debounce: a short loss of the hand keeps the current zone, so dwell is not reset.
+  const isBlip = rawZone === 'none' && s.zone !== 'none' && now - s.lastSeen < cfg.dropGraceMs;
+  if (isBlip) return { state: s, event: null }; // keep the zone, but never fire on a guessed frame
+  const zone = rawZone;
+  s.lastSeen = now;
   if (zone !== s.zone) {
     s.zone = zone;
     s.zoneSince = now;
@@ -129,7 +145,7 @@ export function stepHand(prev, zone, now, cfg = DEFAULTS) {
   const dwell = now - s.zoneSince;
 
   if (s.phase === 'idle') {
-    if (s.fired) return { state: s, event: null };
+    if (s.fired || now < s.cooldownUntil) return { state: s, event: null };
     if (zone === 'shelf' && dwell >= cfg.shelfDwellMs) {
       return { state: { ...s, fired: true, phase: 'holding', holdingSince: now, leftShelf: false }, event: { type: 'picked' } };
     }
@@ -146,7 +162,7 @@ export function stepHand(prev, zone, now, cfg = DEFAULTS) {
     return { state: { ...s, fired: true, phase: 'idle' }, event: { type: 'put_back' } };
   }
   if ((zone === 'pocket' || zone === 'chest' || zone === 'bag') && dwell >= cfg.concealDwellMs) {
-    return { state: { ...s, fired: true, phase: 'idle' }, event: { type: 'suspicious', place: zone } };
+    return { state: { ...s, fired: true, phase: 'idle', cooldownUntil: now + cfg.cooldownMs }, event: { type: 'suspicious', place: zone } };
   }
   if (zone !== 'shelf' && now - s.holdingSince > cfg.holdTimeoutMs) {
     return { state: { ...s, phase: 'idle' }, event: { type: 'hold_timeout' } };
