@@ -28,6 +28,7 @@ const shelfBtn = /** @type {HTMLButtonElement} */ (byId('drawShelf'));
 const bagBtn = /** @type {HTMLButtonElement} */ (byId('drawBag'));
 const clearBtn = /** @type {HTMLButtonElement} */ (byId('clearZones'));
 const recordBtn = /** @type {HTMLButtonElement} */ (byId('record'));
+const markBtn = /** @type {HTMLButtonElement} */ (byId('mark'));
 const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
 const status = createStatus(byId('status'), byId('detail'));
 
@@ -90,6 +91,7 @@ async function toggleRecording() {
     const { frames, hasVideo } = await recorder.stop();
     recordBtn.textContent = 'Бичих';
     recordBtn.classList.remove('is-active');
+    markBtn.disabled = true;
     recordBtn.disabled = false;
     addLog(log, `Бичлэг хадгаллаа: ${frames} кадр${hasVideo ? ' + видео' : ' (видео энэ browser дээр бичигдэхгүй)'}`, false, null);
     return;
@@ -98,6 +100,7 @@ async function toggleRecording() {
   recorder.start(video.srcObject, zones, DEFAULTS, performance.now());
   recordBtn.textContent = 'Зогсоох';
   recordBtn.classList.add('is-active');
+  markBtn.disabled = false;
 }
 
 /** @param {import('./vision.js').Vision} vision */
@@ -186,6 +189,7 @@ shelfBtn.addEventListener('click', () => setDrawing(drawer.getMode() === 'shelf'
 bagBtn.addEventListener('click', () => setDrawing(drawer.getMode() === 'bag' ? null : 'bag'));
 clearBtn.addEventListener('click', () => setZones({ shelf: null, bag: null }));
 recordBtn.addEventListener('click', () => void toggleRecording().catch(() => showError('Бичлэгийг хадгалж чадсангүй. Дахин оролдоно уу.')));
+markBtn.addEventListener('click', () => addLog(log, `Тэмдэг #${recorder.addMark(performance.now())}`, false, null));
 window.addEventListener('beforeunload', (e) => {
   if (recorder.isRecording()) e.preventDefault(); // warn before losing an unsaved recording
 });

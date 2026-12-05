@@ -1,16 +1,18 @@
 #!/usr/bin/env node
 // Replays a demo recording (recording-*.json) through the same rules as the browser.
-// Usage: node tools/replay.mjs recording.json [--set dwellMs=500 --set cooldownMs=2000] [--quiet]
+// Usage: node tools/replay.mjs recording.json [--set concealDwellMs=500 --set cooldownMs=2000] [--quiet]
+// If the recording has marks («Тэмдэглэх» taps), it also prints recall and false alarms per hour.
 import { readFileSync } from 'node:fs';
 import { DEFAULTS } from '../landing/demo/rules.js';
 import { createTracker, stepFrame, unpackLandmarks } from '../landing/demo/pipeline.js';
+import { MARK_WINDOW, scoreAlerts } from './score.mjs';
 
 /**
  * @typedef {import('../landing/demo/rules.js').Rect} Rect
  * @typedef {{t: number, p: number[] | null, b?: Rect[]}} FrameRow
  * @typedef {{t: number, side: string, type: string, place?: string}} EventRow
  * @typedef {{t: number, shelf: Rect | null, bag: Rect | null}} ZoneRow
- * @typedef {{version: number, zones: ZoneRow[], events: EventRow[], frames: FrameRow[]}} Recording
+ * @typedef {{version: number, zones: ZoneRow[], marks?: {t: number}[], events: EventRow[], frames: FrameRow[]}} Recording
  */
 
 const MATCH_MS = 1000; // a replayed alert within this time of a recorded one counts as the same alert
@@ -37,6 +39,7 @@ function validate(raw) {
   for (const z of r.zones) {
     if (typeof z?.t !== 'number' || !(z.shelf === null || isRect(z.shelf)) || !(z.bag === null || isRect(z.bag))) fail('Bad zones row.');
   }
+  if (r.marks !== undefined && !(Array.isArray(r.marks) && r.marks.every((m) => typeof m?.t === 'number'))) fail('Bad marks: each mark needs t (number).');
   return /** @type {Recording} */ (raw);
 }
 
@@ -101,6 +104,20 @@ function matched(a, b) {
   return n;
 }
 
+/** @param {EventRow[]} events @param {Recording} rec @param {number} lastT @returns {string[]} */
+function scoreLines(events, rec, lastT) {
+  if (!rec.marks || rec.marks.length === 0) return ['marks: none (tap «Тэмдэглэх» while recording to measure recall)'];
+  const alertTimes = events.filter((e) => e.type === 'suspicious').map((e) => e.t);
+  const s = scoreAlerts(alertTimes, rec.marks.map((m) => m.t), lastT);
+  const pct = s.recall === null ? '-' : `${Math.round(s.recall * 100)}%`;
+  const perHour = s.falsePerHour === null ? '-' : s.falsePerHour.toFixed(1);
+  return [
+    `marks: ${s.marks} (window -${MARK_WINDOW.beforeMs / 1000} s / +${MARK_WINDOW.afterMs / 1000} s)`,
+    `caught: ${s.hits}, missed: ${s.misses}, recall: ${pct}`,
+    `false alarms: ${s.falseAlarms} (${perHour} per hour)`,
+  ];
+}
+
 function main() {
   const { file, overrides, quiet } = parseArgs(process.argv.slice(2));
   /** @type {unknown} */
@@ -127,6 +144,7 @@ function main() {
       `settings changed: ${Object.keys(overrides).length ? JSON.stringify(overrides) : 'none'}`,
       `alerts now: ${alerts}${hours > 0 ? ` (${(alerts / hours).toFixed(1)} per hour)` : ''}`,
       `alerts in recording: ${recorded}, same: ${same}, new: ${alerts - same}, gone: ${recorded - same}`,
+      ...scoreLines(events, rec, lastT),
       '',
     ].join('\n'),
   );

@@ -10,6 +10,7 @@ import { packLandmarks } from './pipeline.js';
  * @typedef {{t: number, p: number[] | null, b?: Rect[]}} FrameRow
  * @typedef {{t: number, side: string, type: string, place?: string}} EventRow
  * @typedef {{t: number, shelf: Rect | null, bag: Rect | null}} ZoneRow
+ * @typedef {{t: number}} MarkRow
  */
 
 const VIDEO_TYPES = ['video/webm;codecs=vp9', 'video/webm', 'video/mp4'];
@@ -35,7 +36,7 @@ function stamp(d) {
 const ms = (n) => Math.round(n);
 
 export function createRecorder() {
-  /** @type {{t0: number, started: Date, frames: FrameRow[], events: EventRow[], zones: ZoneRow[], cfg: object,
+  /** @type {{t0: number, started: Date, frames: FrameRow[], events: EventRow[], zones: ZoneRow[], marks: MarkRow[], cfg: object,
    *          media: MediaRecorder | null, chunks: Blob[]} | null} */
   let rec = null;
 
@@ -58,7 +59,7 @@ export function createRecorder() {
           media = null; // pose JSON still records without video
         }
       }
-      rec = { t0: now, started: new Date(), frames: [], events: [], zones: [{ t: 0, ...zones }], cfg, media, chunks };
+      rec = { t0: now, started: new Date(), frames: [], events: [], zones: [{ t: 0, ...zones }], marks: [], cfg, media, chunks };
     },
 
     /** @param {number} now @param {Landmark[] | null} lms @param {Rect[]} autoBags */
@@ -81,13 +82,20 @@ export function createRecorder() {
       rec.events.push({ t: ms(now - rec.t0), side, type: event.type, ...(event.type === 'suspicious' ? { place: event.place } : {}) });
     },
 
+    /** A person marks the moment a staged (real) concealment happens. @param {number} now @returns {number} marks so far */
+    addMark(now) {
+      if (!rec) return 0;
+      rec.marks.push({ t: ms(now - rec.t0) });
+      return rec.marks.length;
+    },
+
     /** Stops and downloads recording-<time>.json and, if the browser supports it, the video. @returns {Promise<{frames: number, hasVideo: boolean}>} */
     async stop() {
       const r = rec;
       rec = null;
       if (!r) return { frames: 0, hasVideo: false };
       const name = `recording-${stamp(r.started)}`;
-      const body = { version: 1, startedAt: r.started.toISOString(), cfg: r.cfg, zones: r.zones, events: r.events, frames: r.frames };
+      const body = { version: 1, startedAt: r.started.toISOString(), cfg: r.cfg, zones: r.zones, marks: r.marks, events: r.events, frames: r.frames };
       download(new Blob([JSON.stringify(body)], { type: 'application/json' }), `${name}.json`);
       const media = r.media;
       if (!media || media.state === 'inactive') return { frames: r.frames.length, hasVideo: false };
