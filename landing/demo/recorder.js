@@ -8,8 +8,9 @@ import { packLandmarks } from './pipeline.js';
  * @typedef {import('./rules.js').Rect} Rect
  * @typedef {import('./rules.js').RuleEvent} RuleEvent
  * @typedef {{shelf: Rect | null, bag: Rect | null}} Zones
- * @typedef {{t: number, p: number[] | null, n?: number[], b?: Rect[]}} FrameRow
- * @typedef {{t: number, side: string, type: string, place?: string}} EventRow
+ * @typedef {{p: number[], n?: number[]}} PoseRow
+ * @typedef {{t: number, p: number[] | null, n?: number[], b?: Rect[], ps?: PoseRow[]}} FrameRow p/n: first person, ps: the others
+ * @typedef {{t: number, side: string, type: string, place?: string, who?: number}} EventRow
  * @typedef {{t: number, shelf: Rect | null, bag: Rect | null}} ZoneRow
  * @typedef {{t: number}} MarkRow
  */
@@ -35,6 +36,15 @@ function stamp(d) {
 
 /** @param {number} n */
 const ms = (n) => Math.round(n);
+
+/** @param {number} v */
+const r3 = (v) => Math.round(v * 1000) / 1000;
+
+/** One pose for the JSON; the nose is kept for head_turn. @param {Landmark[]} lms @returns {PoseRow} */
+function poseRow(lms) {
+  const nose = lms[NOSE];
+  return nose ? { p: packLandmarks(lms), n: [nose.x, nose.y, nose.visibility ?? 0].map(r3) } : { p: packLandmarks(lms) };
+}
 
 export function createRecorder() {
   /** @type {{t0: number, started: Date, frames: FrameRow[], events: EventRow[], zones: ZoneRow[], marks: MarkRow[], cfg: object,
@@ -63,14 +73,14 @@ export function createRecorder() {
       rec = { t0: now, started: new Date(), frames: [], events: [], zones: [{ t: 0, ...zones }], marks: [], cfg, media, chunks };
     },
 
-    /** @param {number} now @param {Landmark[] | null} lms @param {Rect[]} autoBags */
-    addFrame(now, lms, autoBags) {
+    /** @param {number} now @param {Landmark[][]} poses @param {Rect[]} autoBags */
+    addFrame(now, poses, autoBags) {
       if (!rec) return;
+      const [first, ...others] = poses.map(poseRow);
       /** @type {FrameRow} */
-      const row = { t: ms(now - rec.t0), p: lms ? packLandmarks(lms) : null };
-      const nose = lms?.[NOSE];
-    if (nose) row.n = [nose.x, nose.y, nose.visibility ?? 0].map((v) => Math.round(v * 1000) / 1000); // for head_turn
-    if (autoBags.length > 0) row.b = autoBags;
+      const row = { t: ms(now - rec.t0), ...(first ?? { p: null }) };
+      if (others.length > 0) row.ps = others;
+      if (autoBags.length > 0) row.b = autoBags;
       rec.frames.push(row);
     },
 
@@ -79,10 +89,10 @@ export function createRecorder() {
       if (rec) rec.zones.push({ t: ms(now - rec.t0), ...zones });
     },
 
-    /** @param {number} now @param {string} side @param {RuleEvent} event */
-    addEvent(now, side, event) {
+    /** @param {number} now @param {string} side @param {RuleEvent} event @param {number} who person id */
+    addEvent(now, side, event, who) {
       if (!rec) return;
-      rec.events.push({ t: ms(now - rec.t0), side, type: event.type, ...(event.type === 'suspicious' ? { place: event.place } : {}) });
+      rec.events.push({ t: ms(now - rec.t0), side, type: event.type, ...(event.type === 'suspicious' ? { place: event.place } : {}), who });
     },
 
     /** A person marks the moment a staged (real) concealment happens. @param {number} now @returns {number} marks so far */

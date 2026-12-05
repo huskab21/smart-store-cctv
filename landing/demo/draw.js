@@ -6,8 +6,8 @@
  * @typedef {import('./rules.js').BodyZones} BodyZones
  * @typedef {import('./rules.js').Point} Point
  * @typedef {{point: Point | null, isHolding: boolean}} HandView
- * @typedef {{shelf: Rect | null, bags: Rect[], draft: Rect | null, lms: Landmark[] | null,
- *            body: BodyZones | null, hands: HandView[]}} Scene
+ * @typedef {{lms: Landmark[] | null, body: BodyZones | null, hands: HandView[], label: string}} PersonView label is empty for one person
+ * @typedef {{shelf: Rect | null, bags: Rect[], draft: Rect | null, people: PersonView[]}} Scene
  */
 
 const BONES = [
@@ -42,17 +42,23 @@ export function drawScene(ctx, scene) {
   for (const bag of scene.bags) drawRect(ctx, bag, '#f59e0b', 'УУТ / ЦҮНХ');
   if (scene.draft) drawRect(ctx, scene.draft, '#ffffff', '', true);
 
-  if (scene.body) {
-    drawRect(ctx, scene.body.chest, 'rgba(168,85,247,0.8)', 'ӨВӨР', true);
+  for (const person of scene.people) drawPerson(ctx, person);
+}
+
+/** @param {CanvasRenderingContext2D} ctx @param {PersonView} person */
+function drawPerson(ctx, person) {
+  const { width: w, height: h } = ctx.canvas;
+  if (person.body) {
+    drawRect(ctx, person.body.chest, 'rgba(168,85,247,0.8)', 'ӨВӨР', true);
     ctx.strokeStyle = 'rgba(168,85,247,0.8)';
-    for (const c of scene.body.pockets) {
+    for (const c of person.body.pockets) {
       ctx.beginPath();
       ctx.ellipse(c.cx * w, c.cy * h, c.r * w, c.r * h, 0, 0, Math.PI * 2);
       ctx.stroke();
     }
   }
 
-  const lms = scene.lms;
+  const lms = person.lms;
   if (lms) {
     ctx.strokeStyle = 'rgba(255,255,255,0.7)';
     for (const [a, b] of BONES) {
@@ -66,7 +72,14 @@ export function drawScene(ctx, scene) {
     }
   }
 
-  for (const hand of scene.hands) {
+  const top = lms ? [lms[11], lms[12]].filter((p) => p && (p.visibility ?? 1) >= 0.5) : [];
+  if (person.label && top.length > 0) {
+    ctx.fillStyle = '#ffffff';
+    const x = top.reduce((s, p) => s + p.x, 0) / top.length;
+    ctx.fillText(person.label, x * w, Math.min(...top.map((p) => p.y)) * h - w / 30);
+  }
+
+  for (const hand of person.hands) {
     if (!hand.point) continue;
     ctx.fillStyle = hand.isHolding ? '#facc15' : '#22c55e';
     ctx.beginPath();

@@ -4,15 +4,17 @@
 // If the recording has marks («Тэмдэглэх» taps), it also prints recall and false alarms per hour.
 import { readFileSync } from 'node:fs';
 import { DEFAULTS } from '../landing/demo/rules.js';
-import { createTracker, stepFrame, unpackLandmarks } from '../landing/demo/pipeline.js';
+import { unpackLandmarks } from '../landing/demo/pipeline.js';
 import { NOSE } from '../landing/demo/head-turn.js';
-import { createSuspicion, stepSuspicion } from '../landing/demo/suspicion.js';
+import { createTracks, stepTracks } from '../landing/demo/tracks.js';
 import { MARK_WINDOW, scoreAlerts } from './score.mjs';
 
 /**
  * @typedef {import('../landing/demo/rules.js').Rect} Rect
- * @typedef {{t: number, p: number[] | null, n?: number[], b?: Rect[]}} FrameRow
- * @typedef {{t: number, side: string, type: string, place?: string}} EventRow
+ * @typedef {import('../landing/demo/rules.js').Landmark} Landmark
+ * @typedef {{p: number[], n?: number[]}} PoseRow
+ * @typedef {{t: number, p: number[] | null, n?: number[], b?: Rect[], ps?: PoseRow[]}} FrameRow p/n: first person, ps: the others
+ * @typedef {{t: number, side: string, type: string, place?: string, who?: number}} EventRow
  * @typedef {{t: number, shelf: Rect | null, bag: Rect | null}} ZoneRow
  * @typedef {{version: number, zones: ZoneRow[], marks?: {t: number}[], events: EventRow[], frames: FrameRow[]}} Recording
  */
@@ -28,6 +30,9 @@ function fail(msg) {
 /** @param {unknown} v @returns {v is Rect} */
 const isRect = (v) => typeof v === 'object' && v !== null && ['x1', 'y1', 'x2', 'y2'].every((k) => typeof (/** @type {Record<string, unknown>} */ (v))[k] === 'number');
 
+/** @param {unknown} v */
+const isNose = (v) => Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === 'number');
+
 /** @param {unknown} raw @returns {Recording} */
 function validate(raw) {
   if (typeof raw !== 'object' || raw === null) fail('Not a recording: expected a JSON object.');
@@ -36,7 +41,8 @@ function validate(raw) {
   if (!Array.isArray(r.frames) || !Array.isArray(r.zones) || !Array.isArray(r.events)) fail('Recording must have frames, zones and events arrays.');
   for (const f of r.frames) {
     if (typeof f?.t !== 'number' || !(f.p === null || Array.isArray(f.p))) fail('Bad frame row: each frame needs t (number) and p (array or null).');
-    if (f.n !== undefined && !(Array.isArray(f.n) && f.n.length === 3 && f.n.every((v) => typeof v === 'number'))) fail('Bad frame row: n must be [x, y, visibility].');
+    if (f.n !== undefined && !isNose(f.n)) fail('Bad frame row: n must be [x, y, visibility].');
+    if (f.ps !== undefined && !(Array.isArray(f.ps) && f.ps.every((x) => Array.isArray(x?.p) && (x.n === undefined || isNose(x.n))))) fail('Bad frame row: ps must be a list of {p, n?}.');
     if (f.b !== undefined && !(Array.isArray(f.b) && f.b.every(isRect))) fail('Bad frame row: b must be a list of rectangles.');
   }
   for (const z of r.zones) {
@@ -71,15 +77,27 @@ function parseArgs(args) {
 const clock = (ms) => `${String(Math.floor(ms / 60000)).padStart(2, '0')}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}.${String(Math.floor(ms % 1000)).padStart(3, '0')}`;
 
 /** @param {EventRow} e */
-const label = (e) => `${e.side.padEnd(5)} ${e.type}${e.place ? ` (${e.place})` : ''}`;
+const label = (e) => `${e.who ? `#${e.who} ` : ''}${e.side.padEnd(5)} ${e.type}${e.place ? ` (${e.place})` : ''}`;
+
+/** @param {PoseRow} row @returns {Landmark[]} */
+function poseFromRow(row) {
+  const lms = unpackLandmarks(row.p);
+  if (row.n) lms[NOSE] = { x: row.n[0], y: row.n[1], visibility: row.n[2] }; // older recordings have no nose
+  return lms;
+}
+
+/** All people in a frame; p/n is the first one. @param {FrameRow} frame @returns {Landmark[][]} */
+function framePoses(frame) {
+  const first = frame.p ? [{ p: frame.p, n: frame.n }] : [];
+  return [...first, ...(frame.ps ?? [])].map(poseFromRow);
+}
 
 /**
  * @param {Recording} rec @param {typeof DEFAULTS} cfg
  * @returns {{events: EventRow[], scoreAlertTimes: number[]}} rule events and suspicion-score alert times
  */
 function replay(rec, cfg) {
-  let tracker = createTracker(0);
-  let suspicion = createSuspicion();
+  let tracks = createTracks();
   let zoneIdx = 0;
   /** @type {EventRow[]} */
   const out = [];
@@ -89,16 +107,14 @@ function replay(rec, cfg) {
     while (zoneIdx + 1 < rec.zones.length && rec.zones[zoneIdx + 1].t <= frame.t) zoneIdx += 1;
     const zone = rec.zones[zoneIdx] ?? { shelf: null, bag: null };
     const bags = [...(zone.bag ? [zone.bag] : []), ...(frame.b ?? [])];
-    const lms = frame.p ? unpackLandmarks(frame.p) : null;
-    if (lms && frame.n) lms[NOSE] = { x: frame.n[0], y: frame.n[1], visibility: frame.n[2] }; // older recordings have no nose
-    const step = stepFrame(tracker, lms, zone.shelf, bags, frame.t, cfg);
-    tracker = step.tracker;
-    for (const { side, event } of step.events) {
-      out.push({ t: frame.t, side, type: event.type, ...(event.type === 'suspicious' ? { place: event.place } : {}) });
+    const step = stepTracks(tracks, framePoses(frame), zone.shelf, bags, frame.t, cfg);
+    tracks = step.tracks;
+    for (const person of step.people) {
+      for (const { side, event } of person.events) {
+        out.push({ t: frame.t, side, type: event.type, ...(event.type === 'suspicious' ? { place: event.place } : {}), who: person.id });
+      }
+      if (person.alert) scoreAlertTimes.push(frame.t);
     }
-    const scored = stepSuspicion(suspicion, lms, zone.shelf, step.events.map((e) => e.event), frame.t);
-    suspicion = scored.state;
-    if (scored.alert) scoreAlertTimes.push(frame.t);
   }
   return { events: out, scoreAlertTimes };
 }
