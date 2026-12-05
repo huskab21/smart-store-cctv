@@ -5,6 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { DEFAULTS } from '../landing/demo/rules.js';
 import { createTracker, stepFrame, unpackLandmarks } from '../landing/demo/pipeline.js';
+import { createBodyState, stepBody } from '../landing/demo/body-signals.js';
 import { createScore, signalFromEvent, stepScore } from '../landing/demo/score.js';
 import { MARK_WINDOW, scoreAlerts } from './score.mjs';
 
@@ -78,6 +79,7 @@ const label = (e) => `${e.side.padEnd(5)} ${e.type}${e.place ? ` (${e.place})` :
 function replay(rec, cfg) {
   let tracker = createTracker(0);
   let score = createScore();
+  let body = createBodyState();
   let zoneIdx = 0;
   /** @type {EventRow[]} */
   const out = [];
@@ -90,8 +92,10 @@ function replay(rec, cfg) {
     const lms = frame.p ? unpackLandmarks(frame.p) : null;
     const step = stepFrame(tracker, lms, zone.shelf, bags, frame.t, cfg);
     tracker = step.tracker;
+    const bodyStep = stepBody(body, lms, zone.shelf, frame.t);
+    body = bodyStep.state;
     /** @type {import('../landing/demo/score.js').Signal[]} */
-    const signals = [];
+    const signals = [...bodyStep.signals];
     for (const { side, event } of step.events) {
       out.push({ t: frame.t, side, type: event.type, ...(event.type === 'suspicious' ? { place: event.place } : {}) });
       const signal = signalFromEvent(event);
