@@ -1,5 +1,6 @@
 // Continuous recorder: every frame's pose + zones + events (JSON), plus the camera video.
 // The JSON is replayed by tools/replay.mjs; the video is for labelling.
+import { NOSE } from './head-turn.js';
 import { packLandmarks } from './pipeline.js';
 
 /**
@@ -7,7 +8,7 @@ import { packLandmarks } from './pipeline.js';
  * @typedef {import('./rules.js').Rect} Rect
  * @typedef {import('./rules.js').RuleEvent} RuleEvent
  * @typedef {{shelf: Rect | null, bag: Rect | null}} Zones
- * @typedef {{t: number, p: number[] | null, b?: Rect[]}} FrameRow
+ * @typedef {{t: number, p: number[] | null, n?: number[], b?: Rect[]}} FrameRow
  * @typedef {{t: number, side: string, type: string, place?: string}} EventRow
  * @typedef {{t: number, shelf: Rect | null, bag: Rect | null}} ZoneRow
  * @typedef {{t: number}} MarkRow
@@ -67,7 +68,9 @@ export function createRecorder() {
       if (!rec) return;
       /** @type {FrameRow} */
       const row = { t: ms(now - rec.t0), p: lms ? packLandmarks(lms) : null };
-      if (autoBags.length > 0) row.b = autoBags;
+      const nose = lms?.[NOSE];
+    if (nose) row.n = [nose.x, nose.y, nose.visibility ?? 0].map((v) => Math.round(v * 1000) / 1000); // for head_turn
+    if (autoBags.length > 0) row.b = autoBags;
       rec.frames.push(row);
     },
 
