@@ -6,12 +6,13 @@ import { readFileSync } from 'node:fs';
 import { DEFAULTS } from '../landing/demo/rules.js';
 import { createTracker, stepFrame, unpackLandmarks } from '../landing/demo/pipeline.js';
 import { createBodyState, stepBody } from '../landing/demo/body-signals.js';
+import { NOSE, createHeadState, stepHead } from '../landing/demo/head-turn.js';
 import { createScore, signalFromEvent, stepScore } from '../landing/demo/score.js';
 import { MARK_WINDOW, scoreAlerts } from './score.mjs';
 
 /**
  * @typedef {import('../landing/demo/rules.js').Rect} Rect
- * @typedef {{t: number, p: number[] | null, b?: Rect[]}} FrameRow
+ * @typedef {{t: number, p: number[] | null, n?: number[], b?: Rect[]}} FrameRow
  * @typedef {{t: number, side: string, type: string, place?: string}} EventRow
  * @typedef {{t: number, shelf: Rect | null, bag: Rect | null}} ZoneRow
  * @typedef {{version: number, zones: ZoneRow[], marks?: {t: number}[], events: EventRow[], frames: FrameRow[]}} Recording
@@ -36,6 +37,7 @@ function validate(raw) {
   if (!Array.isArray(r.frames) || !Array.isArray(r.zones) || !Array.isArray(r.events)) fail('Recording must have frames, zones and events arrays.');
   for (const f of r.frames) {
     if (typeof f?.t !== 'number' || !(f.p === null || Array.isArray(f.p))) fail('Bad frame row: each frame needs t (number) and p (array or null).');
+    if (f.n !== undefined && !(Array.isArray(f.n) && f.n.length === 3 && f.n.every((v) => typeof v === 'number'))) fail('Bad frame row: n must be [x, y, visibility].');
     if (f.b !== undefined && !(Array.isArray(f.b) && f.b.every(isRect))) fail('Bad frame row: b must be a list of rectangles.');
   }
   for (const z of r.zones) {
@@ -80,6 +82,7 @@ function replay(rec, cfg) {
   let tracker = createTracker(0);
   let score = createScore();
   let body = createBodyState();
+  let head = createHeadState();
   let zoneIdx = 0;
   /** @type {EventRow[]} */
   const out = [];
@@ -90,12 +93,16 @@ function replay(rec, cfg) {
     const zone = rec.zones[zoneIdx] ?? { shelf: null, bag: null };
     const bags = [...(zone.bag ? [zone.bag] : []), ...(frame.b ?? [])];
     const lms = frame.p ? unpackLandmarks(frame.p) : null;
+    if (lms && frame.n) lms[NOSE] = { x: frame.n[0], y: frame.n[1], visibility: frame.n[2] }; // older recordings have no nose
     const step = stepFrame(tracker, lms, zone.shelf, bags, frame.t, cfg);
     tracker = step.tracker;
     const bodyStep = stepBody(body, lms, zone.shelf, frame.t);
     body = bodyStep.state;
     /** @type {import('../landing/demo/score.js').Signal[]} */
     const signals = [...bodyStep.signals];
+    const headStep = stepHead(head, lms, frame.t);
+    head = headStep.state;
+    if (headStep.fired) signals.push('head_turn');
     for (const { side, event } of step.events) {
       out.push({ t: frame.t, side, type: event.type, ...(event.type === 'suspicious' ? { place: event.place } : {}) });
       const signal = signalFromEvent(event);
