@@ -1,3 +1,5 @@
-ultralytics>=8.3
-# sv.ByteTrack is removed in 0.30
-supervision>=0.25,<0.30
+# Runtime on the cash-register PC: no torch.
+openvino>=2025.3
+supervision>=0.29
+trackers>=2.7
+psutil>=7.0

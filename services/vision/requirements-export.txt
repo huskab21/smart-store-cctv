@@ -1,0 +1,3 @@
+# Team PC only: export the model once with export_model.py.
+-r requirements.txt
+rfdetr[openvino]>=1.13
