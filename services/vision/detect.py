@@ -36,6 +36,9 @@ def main() -> int:
     ap.add_argument("--zone", required=True, help='shelf outline, e.g. \'[{"x":0.2,"y":0.3},...]\'')
     ap.add_argument("--model", default="yolo11n.pt", help="YOLO weights (downloaded on first run)")
     ap.add_argument("--conf", type=float, default=0.4, help="min person confidence")
+    # Defaults sized for a shop's cash-register PC (weak CPU, no GPU).
+    ap.add_argument("--rate", type=float, default=5, help="frames analysed per second; the rest are skipped")
+    ap.add_argument("--imgsz", type=int, default=640, help="model input size in px; 416 is faster but misses small people")
     ap.add_argument("--show", action="store_true", help="open a window with boxes and the zone")
     args = ap.parse_args()
 
@@ -53,7 +56,8 @@ def main() -> int:
     # shortcut: frame index / fps is the clock (RTSP with no fps falls back to 25); use wall time for live alerts.
     fps = cap.get(cv2.CAP_PROP_FPS) or 25
     model = YOLO(args.model)
-    tracker = sv.ByteTrack(frame_rate=round(fps))
+    step = max(1, round(fps / args.rate))  # analyse every step-th source frame
+    tracker = sv.ByteTrack(frame_rate=max(1, round(fps / step)))
     # Centre, not feet: the camera looks down at the shelf, so feet rarely fall inside its outline.
     zone = sv.PolygonZone(polygon, triggering_anchors=(sv.Position.CENTER,))
     box_annotator, label_annotator = sv.BoxAnnotator(), sv.LabelAnnotator()
@@ -63,7 +67,7 @@ def main() -> int:
 
     # shortcut: no RTSP reconnect, the loop ends when the stream drops; add a retry before running unattended.
     while ok:
-        result = model(frame, classes=[PERSON_CLASS], conf=args.conf, verbose=False)[0]
+        result = model(frame, classes=[PERSON_CLASS], conf=args.conf, imgsz=args.imgsz, verbose=False)[0]
         detections = tracker.update_with_detections(sv.Detections.from_ultralytics(result))
         in_zone = zone.trigger(detections)
         t = round(index / fps, 2)
@@ -82,8 +86,10 @@ def main() -> int:
             cv2.imshow("vision", view)
             if cv2.waitKey(1) & 0xFF == ord("q"):
                 break
+        for _ in range(step - 1):
+            cap.grab()  # grab() skips a frame without decoding it, so skipping is cheap
         ok, frame = cap.read()
-        index += 1
+        index += step
 
     cap.release()
     cv2.destroyAllWindows()
