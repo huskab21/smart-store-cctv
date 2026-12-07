@@ -8,6 +8,7 @@ import { createSuspicion, stepSuspicion } from './suspicion.js';
 /**
  * @typedef {import('./rules.js').Landmark} Landmark
  * @typedef {import('./rules.js').Rect} Rect
+ * @typedef {import('./rules.js').Polygon} Polygon
  * @typedef {import('./rules.js').Point} Point
  * @typedef {import('./rules.js').BodyZones} BodyZones
  * @typedef {import('./pipeline.js').Tracker} Tracker
@@ -78,7 +79,7 @@ function freeId(used) {
 }
 
 /**
- * @param {Track} t @param {Landmark[] | null} lms @param {Point | null} centre @param {Rect | null} shelf
+ * @param {Track} t @param {Landmark[] | null} lms @param {Point | null} centre @param {Polygon | null} shelf
  * @param {Rect[]} bags @param {number} now @param {typeof DEFAULTS} cfg @returns {{track: Track, person: PersonStep}}
  */
 function stepTrack(t, lms, centre, shelf, bags, now, cfg) {
@@ -93,7 +94,7 @@ function stepTrack(t, lms, centre, shelf, bags, now, cfg) {
 /**
  * One frame with all detected poses. Unseen people are stepped with no landmarks until dropped,
  * so a short detection miss does not reset their hands.
- * @param {Track[]} prev @param {Landmark[][]} poses @param {Rect | null} shelf @param {Rect[]} bags @param {number} now
+ * @param {Track[]} prev @param {Landmark[][]} poses @param {Polygon | null} shelf @param {Rect[]} bags @param {number} now
  * @param {typeof DEFAULTS} [cfg] @param {typeof TRACK_DEFAULTS} [tcfg]
  * @returns {{tracks: Track[], people: PersonStep[]}} people sorted by id
  */

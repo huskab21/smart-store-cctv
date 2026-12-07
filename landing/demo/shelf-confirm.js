@@ -3,10 +3,11 @@
 // event it waits until the shelf is clear again and compares the two snapshots.
 // Pure: the caller passes a grab() that returns a grayscale frame (see frame-grab.js).
 import { changedShare } from '../shelf/shelf-diff.js';
+import { polygonBox } from './rules.js';
 
 /**
  * @typedef {import('./rules.js').Landmark} Landmark
- * @typedef {import('./rules.js').Rect} Rect
+ * @typedef {import('./rules.js').Polygon} Polygon
  * @typedef {import('./rules.js').HidePlace} HidePlace
  * @typedef {import('../shelf/shelf-diff.js').Gray} Gray
  * @typedef {'confirmed'|'not_confirmed'|'unknown'} Verdict
@@ -14,14 +15,14 @@ import { changedShare } from '../shelf/shelf-diff.js';
  * @typedef {{since: number} & Suspect} Pending
  * @typedef {{ref: Gray | null, refAt: number, clearSince: number | null, pending: Pending | null}} ConfirmState
  * @typedef {{verdict: Verdict, changed: number} & Suspect} ConfirmResult
- * @typedef {{now: number, people: Landmark[][], shelf: Rect | null, isHolding: boolean, suspect: Suspect | null}} ConfirmInput
+ * @typedef {{now: number, people: Landmark[][], shelf: Polygon | null, isHolding: boolean, suspect: Suspect | null}} ConfirmInput
  */
 
 export const CONFIRM_DEFAULTS = Object.freeze({
   refEveryMs: 2000, // refresh the clear-shelf snapshot this often (light drifts slowly)
   clearMs: 600, // shelf must be free of the person this long before a snapshot
   timeoutMs: 15000, // person still in front of the shelf after this => give up (unknown)
-  margin: 0.03, // shelf box grown by this (image share) when looking for body points
+  margin: 0.03, // shelf's bounding box grown by this (image share) when looking for body points
   minVisibility: 0.5,
   minChange: 0.02, // share of shelf pixels that must change; one small item is a few percent
 });
@@ -29,18 +30,16 @@ export const CONFIRM_DEFAULTS = Object.freeze({
 const FIRST_BODY = 11; // shoulders .. knees, the points that can cover the shelf
 const LAST_BODY = 26;
 
-/** True when no visible body point of anyone is on or next to the shelf box. @param {Landmark[][]} people @param {Rect} shelf @param {typeof CONFIRM_DEFAULTS} [cfg] */
+/** True when no visible body point of anyone is on or next to the shelf's bounding box. @param {Landmark[][]} people @param {Polygon} shelf @param {typeof CONFIRM_DEFAULTS} [cfg] */
 export function isShelfClear(people, shelf, cfg = CONFIRM_DEFAULTS) {
   return people.every((lms) => isClearOf(lms, shelf, cfg));
 }
 
-/** @param {Landmark[]} lms @param {Rect} shelf @param {typeof CONFIRM_DEFAULTS} cfg */
+/** @param {Landmark[]} lms @param {Polygon} shelf @param {typeof CONFIRM_DEFAULTS} cfg */
 function isClearOf(lms, shelf, cfg) {
   const m = cfg.margin;
-  const x1 = Math.min(shelf.x1, shelf.x2) - m;
-  const x2 = Math.max(shelf.x1, shelf.x2) + m;
-  const y1 = Math.min(shelf.y1, shelf.y2) - m;
-  const y2 = Math.max(shelf.y1, shelf.y2) + m;
+  const box = polygonBox(shelf);
+  const [x1, x2, y1, y2] = [box.x1 - m, box.x2 + m, box.y1 - m, box.y2 + m];
   for (let i = FIRST_BODY; i <= LAST_BODY; i += 1) {
     const p = lms[i];
     if (p && (p.visibility ?? 1) >= cfg.minVisibility && p.x >= x1 && p.x <= x2 && p.y >= y1 && p.y <= y2) return false;
@@ -75,7 +74,7 @@ export function stepConfirm(prev, input, grab, cfg = CONFIRM_DEFAULTS) {
       const cur = grab();
       const ref = s.ref;
       const isComparable = cur !== null && ref !== null && cur.width === ref.width && cur.height === ref.height;
-      const changed = isComparable ? changedShare(ref, cur, shelf) : 0;
+      const changed = isComparable ? changedShare(ref, cur, polygonBox(shelf), undefined, shelf) : 0;
       /** @type {Verdict} */
       const verdict = !isComparable ? 'unknown' : changed >= cfg.minChange ? 'confirmed' : 'not_confirmed';
       // The shelf after the event is the new baseline.

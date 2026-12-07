@@ -1,7 +1,7 @@
 // Run: node --test landing/demo/*.test.js
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LM } from './rules.js';
+import { LM, toShelf } from './rules.js';
 import { createTracker, packLandmarks, stepFrame, unpackLandmarks } from './pipeline.js';
 
 /** A standing person facing the camera, right wrist at the given point. @param {number} hx @param {number} hy */
@@ -15,7 +15,7 @@ function person(hx, hy, shiftX = 0) {
   return lms;
 }
 
-const SHELF = { x1: 0.7, y1: 0.2, x2: 0.95, y2: 0.5 };
+const SHELF = toShelf({ x1: 0.7, y1: 0.2, x2: 0.95, y2: 0.5 });
 const AT_SHELF = [0.8, 0.3];
 const AWAY = [0.2, 0.2];
 const IN_POCKET = [0.42, 0.63];

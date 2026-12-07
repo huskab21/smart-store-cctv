@@ -2,10 +2,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createConfirm, isShelfClear, stepConfirm } from './shelf-confirm.js';
+import { toShelf } from './rules.js';
 
 const W = 40;
 const H = 30;
-const SHELF = { x1: 0.5, y1: 0, x2: 1, y2: 0.5 };
+const SHELF = toShelf({ x1: 0.5, y1: 0, x2: 1, y2: 0.5 });
 const SUSPECT = { side: /** @type {const} */ ('right'), place: /** @type {const} */ ('pocket') };
 
 /** @param {(x: number, y: number) => number} pixel @returns {import('../shelf/shelf-diff.js').Gray} */

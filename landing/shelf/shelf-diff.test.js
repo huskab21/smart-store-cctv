@@ -62,3 +62,11 @@ test('different image sizes or a tiny zone give unknown', () => {
   assert.equal(checkZone(full, small, WHOLE).status, 'unknown');
   assert.equal(checkZone(full, full, { x1: 0.5, y1: 0.5, x2: 0.51, y2: 0.51 }).status, 'unknown');
 });
+
+test('changedShare with an outline ignores changes outside it', () => {
+  // Right half changed; the outline is a triangle over the left half only.
+  const rightChanged = image((x, y) => (x >= W / 2 ? 255 - boxes(x, y) : boxes(x, y)));
+  const leftTriangle = [{ x: 0, y: 0 }, { x: 0.5, y: 0 }, { x: 0, y: 1 }];
+  assert.ok(changedShare(full, rightChanged, WHOLE) > 0.3);
+  assert.equal(changedShare(full, rightChanged, WHOLE, undefined, leftTriangle), 0);
+});

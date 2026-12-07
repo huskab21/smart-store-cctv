@@ -5,9 +5,10 @@
  * @typedef {import('./rules.js').Landmark} Landmark
  * @typedef {import('./rules.js').BodyZones} BodyZones
  * @typedef {import('./rules.js').Point} Point
+ * @typedef {import('./rules.js').Polygon} Polygon
  * @typedef {{point: Point | null, isHolding: boolean}} HandView
  * @typedef {{lms: Landmark[] | null, body: BodyZones | null, hands: HandView[], label: string}} PersonView label is empty for one person
- * @typedef {{shelf: Rect | null, bags: Rect[], draft: Rect | null, people: PersonView[]}} Scene
+ * @typedef {{shelf: Polygon | null, bags: Rect[], draft: Rect | Point[] | null, people: PersonView[]}} Scene
  */
 
 const BONES = [
@@ -31,6 +32,29 @@ function drawRect(ctx, r, color, label, dashed = false) {
   ctx.restore();
 }
 
+/**
+ * Shelf outline; an open one (still being drawn) shows its corners as dots.
+ * @param {CanvasRenderingContext2D} ctx @param {Point[]} pts @param {string} color @param {string} label @param {boolean} isClosed
+ */
+function drawOutline(ctx, pts, color, label, isClosed) {
+  const { width: w, height: h } = ctx.canvas;
+  if (pts.length === 0) return;
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.fillStyle = color;
+  ctx.setLineDash(isClosed ? [] : [w / 80, w / 120]);
+  ctx.beginPath();
+  pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x * w, p.y * h) : ctx.lineTo(p.x * w, p.y * h)));
+  if (isClosed) ctx.closePath();
+  ctx.stroke();
+  if (!isClosed) for (const p of pts) ctx.fillRect(p.x * w - 4, p.y * h - 4, 8, 8);
+  if (label) {
+    const top = pts.reduce((a, b) => (b.y < a.y ? b : a));
+    ctx.fillText(label, top.x * w + 6, top.y * h + w / 36);
+  }
+  ctx.restore();
+}
+
 /** @param {CanvasRenderingContext2D} ctx @param {Scene} scene */
 export function drawScene(ctx, scene) {
   const { width: w, height: h } = ctx.canvas;
@@ -38,9 +62,10 @@ export function drawScene(ctx, scene) {
   ctx.lineWidth = Math.max(2, w / 320);
   ctx.font = `600 ${Math.round(w / 40)}px system-ui, sans-serif`;
 
-  if (scene.shelf) drawRect(ctx, scene.shelf, '#3b82f6', 'ТАВИУР');
+  if (scene.shelf) drawOutline(ctx, scene.shelf, '#3b82f6', 'ТАВИУР', true);
   for (const bag of scene.bags) drawRect(ctx, bag, '#f59e0b', 'УУТ / ЦҮНХ');
-  if (scene.draft) drawRect(ctx, scene.draft, '#ffffff', '', true);
+  if (Array.isArray(scene.draft)) drawOutline(ctx, scene.draft, '#ffffff', '', false);
+  else if (scene.draft) drawRect(ctx, scene.draft, '#ffffff', '', true);
 
   for (const person of scene.people) drawPerson(ctx, person);
 }

@@ -5,6 +5,7 @@ import { DEFAULTS, LM, bodyZones, classifyZone, createHandState, handPoint, step
 /**
  * @typedef {import('./rules.js').Landmark} Landmark
  * @typedef {import('./rules.js').Rect} Rect
+ * @typedef {import('./rules.js').Polygon} Polygon
  * @typedef {import('./rules.js').Point} Point
  * @typedef {import('./rules.js').Zone} Zone
  * @typedef {import('./rules.js').HandState} HandState
@@ -36,7 +37,7 @@ function hipCentre(lms) {
 }
 
 /**
- * @param {Tracker} tracker @param {Landmark[] | null} lms @param {Rect | null} shelf @param {Rect[]} bags
+ * @param {Tracker} tracker @param {Landmark[] | null} lms @param {Polygon | null} shelf @param {Rect[]} bags
  * @param {number} now @param {typeof DEFAULTS} [cfg]
  * @returns {{tracker: Tracker, body: BodyZones | null, views: HandView[], events: SideEvent[]}}
  */

@@ -1,7 +1,7 @@
 // Run: node --test landing/demo/rules.test.js
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULTS, LM, bodyZones, classifyZone, createHandState, handPoint, stepHand } from './rules.js';
+import { DEFAULTS, LM, bodyZones, classifyZone, createHandState, handPoint, inPolygon, stepHand, toShelf } from './rules.js';
 
 /** Feed a list of [zone, durationMs] through the state machine at 50 ms steps; return event types. */
 function run(steps, cfg = DEFAULTS) {
@@ -87,7 +87,7 @@ function person() {
 test('zones: hand at hip is pocket, mid-torso is chest, shelf wins', () => {
   const body = bodyZones(person());
   assert.ok(body);
-  const shelf = { x1: 0.7, y1: 0.2, x2: 0.95, y2: 0.5 };
+  const shelf = toShelf({ x1: 0.7, y1: 0.2, x2: 0.95, y2: 0.5 });
   assert.equal(classifyZone({ x: 0.42, y: 0.63 }, body, shelf, []), 'pocket');
   assert.equal(classifyZone({ x: 0.5, y: 0.45 }, body, shelf, []), 'chest');
   assert.equal(classifyZone({ x: 0.8, y: 0.3 }, body, shelf, []), 'shelf');
@@ -106,7 +106,7 @@ test('handPoint ignores low-visibility wrist', () => {
 
 test('while holding, pocket wins over an overlapping shelf box', () => {
   const body = bodyZones(person());
-  const shelf = { x1: 0.3, y1: 0.2, x2: 0.95, y2: 0.8 }; // person stands in front of the shelf
+  const shelf = toShelf({ x1: 0.3, y1: 0.2, x2: 0.95, y2: 0.8 }); // person stands in front of the shelf
   assert.equal(classifyZone({ x: 0.42, y: 0.63 }, body, shelf, [], false), 'shelf');
   assert.equal(classifyZone({ x: 0.42, y: 0.63 }, body, shelf, [], true), 'pocket');
   assert.equal(classifyZone({ x: 0.8, y: 0.3 }, body, shelf, [], true), 'shelf');
@@ -119,4 +119,25 @@ test('side view keeps a usable chest box', () => {
   assert.ok(body);
   assert.ok(body.chest.x2 - body.chest.x1 >= 0.5 * 0.3 - 1e-9);
   assert.equal(classifyZone({ x: 0.55, y: 0.45 }, body, null, []), 'chest');
+});
+
+test('shelf outline: only the drawn shape counts, not its bounding box', () => {
+  // L-shaped shelf: the top-right corner of its box is outside the outline.
+  const shelf = [{ x: 0.5, y: 0.1 }, { x: 0.7, y: 0.1 }, { x: 0.7, y: 0.4 }, { x: 0.95, y: 0.4 }, { x: 0.95, y: 0.6 }, { x: 0.5, y: 0.6 }];
+  assert.equal(inPolygon({ x: 0.6, y: 0.2 }, shelf), true);
+  assert.equal(inPolygon({ x: 0.85, y: 0.5 }, shelf), true);
+  assert.equal(inPolygon({ x: 0.85, y: 0.2 }, shelf), false);
+  assert.equal(classifyZone({ x: 0.85, y: 0.2 }, null, shelf, []), 'none');
+  assert.equal(classifyZone({ x: 0.85, y: 0.5 }, null, shelf, []), 'shelf');
+});
+
+test('toShelf keeps outlines, turns old rectangles into 4 corners, rejects junk', () => {
+  assert.deepEqual(toShelf({ x1: 0.1, y1: 0.2, x2: 0.3, y2: 0.4 }), [
+    { x: 0.1, y: 0.2 }, { x: 0.3, y: 0.2 }, { x: 0.3, y: 0.4 }, { x: 0.1, y: 0.4 },
+  ]);
+  assert.deepEqual(toShelf([{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 0, y: 1 }]), [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 0, y: 1 }]);
+  assert.equal(toShelf([{ x: 0, y: 0 }, { x: 1, y: 0 }]), null);
+  assert.equal(toShelf([{ x: 0, y: 0 }, { x: 1, y: 'a' }, { x: 0, y: 1 }]), null);
+  assert.equal(toShelf({ x1: 0 }), null);
+  assert.equal(toShelf(null), null);
 });

@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { BODY_DEFAULTS, createBodyState, stepBody } from './body-signals.js';
+import { toShelf } from './rules.js';
 
-const SHELF = { x1: 0.4, y1: 0.3, x2: 0.6, y2: 0.7 };
+const SHELF = toShelf({ x1: 0.4, y1: 0.3, x2: 0.6, y2: 0.7 });
 
 /** Standing pose: shoulders y 0.3, hips y 0.5, knees y 0.7 (hip-knee = torso). */
 function pose({ hipX = 0.5, kneeY = 0.7, vis = 1 } = {}) {

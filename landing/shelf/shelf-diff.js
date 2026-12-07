@@ -1,8 +1,10 @@
 // Pure empty-shelf check (roadmap Phase 1): compares each shelf zone of a new snapshot with a
 // reference snapshot of the full shelf. No DOM, no model: grayscale pixels only, so it runs anywhere.
+import { inPolygon } from '../demo/rules.js';
 
 /**
  * @typedef {import('../demo/rules.js').Rect} Rect
+ * @typedef {import('../demo/rules.js').Polygon} Polygon
  * @typedef {{width: number, height: number, data: Uint8Array}} Gray one byte per pixel
  * @typedef {'ok' | 'changed' | 'maybe_empty' | 'unknown'} ZoneStatus
  * @typedef {{status: ZoneStatus, changed: number, refEdges: number, curEdges: number, edgeDrop: number}} ZoneCheck
@@ -44,21 +46,24 @@ function mean(g, b) {
 
 /**
  * Share of zone pixels that changed. Each image's zone mean is removed first, so a light that is
- * a bit brighter or darker does not count as a change.
- * @param {Gray} ref @param {Gray} cur @param {Rect} rect @param {typeof SHELF_DEFAULTS} [cfg]
+ * a bit brighter or darker does not count as a change. With an outline, only pixels inside it count.
+ * @param {Gray} ref @param {Gray} cur @param {Rect} rect @param {typeof SHELF_DEFAULTS} [cfg] @param {Polygon | null} [outline]
  */
-export function changedShare(ref, cur, rect, cfg = SHELF_DEFAULTS) {
+export function changedShare(ref, cur, rect, cfg = SHELF_DEFAULTS, outline = null) {
   const b = bounds(ref, rect);
   if (!b) return 0;
   const shift = mean(cur, b) - mean(ref, b);
   let changed = 0;
+  let total = 0;
   for (let y = b.y0; y < b.y1; y++) {
     for (let x = b.x0; x < b.x1; x++) {
+      if (outline && !inPolygon({ x: (x + 0.5) / ref.width, y: (y + 0.5) / ref.height }, outline)) continue;
       const i = y * ref.width + x;
+      total++;
       if (Math.abs(cur.data[i] - ref.data[i] - shift) > cfg.pixelDelta) changed++;
     }
   }
-  return changed / ((b.x1 - b.x0) * (b.y1 - b.y0));
+  return total > 0 ? changed / total : 0;
 }
 
 /** Share of zone pixels on an edge. A stocked shelf has many edges, an empty back panel few. @param {Gray} g @param {Rect} rect @param {typeof SHELF_DEFAULTS} [cfg] */

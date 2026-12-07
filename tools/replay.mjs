@@ -3,7 +3,7 @@
 // Usage: node tools/replay.mjs recording.json [--set concealDwellMs=500 --set cooldownMs=2000] [--quiet]
 // If the recording has marks («Тэмдэглэх» taps), it also prints recall and false alarms per hour.
 import { readFileSync } from 'node:fs';
-import { DEFAULTS } from '../landing/demo/rules.js';
+import { DEFAULTS, toShelf } from '../landing/demo/rules.js';
 import { unpackLandmarks } from '../landing/demo/pipeline.js';
 import { NOSE } from '../landing/demo/head-turn.js';
 import { createTracks, stepTracks } from '../landing/demo/tracks.js';
@@ -11,11 +11,12 @@ import { MARK_WINDOW, scoreAlerts } from './score.mjs';
 
 /**
  * @typedef {import('../landing/demo/rules.js').Rect} Rect
+ * @typedef {import('../landing/demo/rules.js').Polygon} Polygon
  * @typedef {import('../landing/demo/rules.js').Landmark} Landmark
  * @typedef {{p: number[], n?: number[]}} PoseRow
  * @typedef {{t: number, p: number[] | null, n?: number[], b?: Rect[], ps?: PoseRow[]}} FrameRow p/n: first person, ps: the others
  * @typedef {{t: number, side: string, type: string, place?: string, who?: number}} EventRow
- * @typedef {{t: number, shelf: Rect | null, bag: Rect | null}} ZoneRow
+ * @typedef {{t: number, shelf: Polygon | null, bag: Rect | null}} ZoneRow
  * @typedef {{version: number, zones: ZoneRow[], marks?: {t: number}[], events: EventRow[], frames: FrameRow[]}} Recording
  */
 
@@ -46,7 +47,9 @@ function validate(raw) {
     if (f.b !== undefined && !(Array.isArray(f.b) && f.b.every(isRect))) fail('Bad frame row: b must be a list of rectangles.');
   }
   for (const z of r.zones) {
-    if (typeof z?.t !== 'number' || !(z.shelf === null || isRect(z.shelf)) || !(z.bag === null || isRect(z.bag))) fail('Bad zones row.');
+    const shelf = z?.shelf === null ? null : toShelf(z?.shelf);
+    if (typeof z?.t !== 'number' || (z.shelf !== null && !shelf) || !(z.bag === null || isRect(z.bag))) fail('Bad zones row.');
+    z.shelf = shelf; // older recordings hold a rectangle: replay it as 4 corners
   }
   if (r.marks !== undefined && !(Array.isArray(r.marks) && r.marks.every((m) => typeof m?.t === 'number'))) fail('Bad marks: each mark needs t (number).');
   return /** @type {Recording} */ (raw);
