@@ -38,22 +38,23 @@ function isVisible(lm, minVis) {
 }
 
 /**
- * Check whether the hip centre is inside the shelf's bounding box expanded by loiterMargin.
+ * Check whether the hip centre is inside any shelf's bounding box expanded by loiterMargin.
  * @param {Landmark[]} lms
- * @param {Polygon | null} shelf
+ * @param {Polygon[]} shelves
  * @param {typeof BODY_DEFAULTS} cfg
  * @returns {boolean}
  */
-function isLoitering(lms, shelf, cfg) {
-  if (!shelf) return false;
+function isLoitering(lms, shelves, cfg) {
   const lh = lms[LM.L_HIP];
   const rh = lms[LM.R_HIP];
   if (!isVisible(lh, cfg.minVisibility) || !isVisible(rh, cfg.minVisibility)) return false;
   const x = (lh.x + rh.x) / 2;
   const y = (lh.y + rh.y) / 2;
   const m = cfg.loiterMargin;
-  const box = polygonBox(shelf);
-  return x >= box.x1 - m && x <= box.x2 + m && y >= box.y1 - m && y <= box.y2 + m;
+  return shelves.some((s) => {
+    const box = polygonBox(s);
+    return x >= box.x1 - m && x <= box.x2 + m && y >= box.y1 - m && y <= box.y2 + m;
+  });
 }
 
 /**
@@ -101,14 +102,14 @@ function stepDwell(active, prevSince, prevFired, now, dwellMs, strict) {
  * Advance loiter and crouch detectors for one pose frame.
  * @param {BodyState} state
  * @param {Landmark[] | null} lms
- * @param {Polygon | null} shelf
+ * @param {Polygon[]} shelves
  * @param {number} now
  * @param {typeof BODY_DEFAULTS} [cfg]
  * @returns {{state: BodyState, signals: Array<BodySignal>}}
  */
-export function stepBody(state, lms, shelf, now, cfg = BODY_DEFAULTS) {
+export function stepBody(state, lms, shelves, now, cfg = BODY_DEFAULTS) {
   if (!lms) return { state: createBodyState(), signals: [] };
-  const loiter = stepDwell(isLoitering(lms, shelf, cfg), state.loiterSince, state.loiterFired, now, cfg.loiterMs, true);
+  const loiter = stepDwell(isLoitering(lms, shelves, cfg), state.loiterSince, state.loiterFired, now, cfg.loiterMs, true);
   const crouch = stepDwell(isCrouching(lms, cfg), state.crouchSince, state.crouchFired, now, cfg.crouchDwellMs, false);
   /** @type {Array<BodySignal>} */
   const signals = [];

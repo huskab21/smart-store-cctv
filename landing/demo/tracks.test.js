@@ -15,7 +15,7 @@ function person(hx, hy, shiftX = 0) {
   return lms;
 }
 
-const SHELF = toShelf({ x1: 0.7, y1: 0.2, x2: 0.95, y2: 0.5 });
+const SHELF = [toShelf({ x1: 0.7, y1: 0.2, x2: 0.95, y2: 0.5 })];
 const LEFT = -0.35; // a second person standing on the left, hands down
 const idle = () => person(0.1, 0.9, LEFT);
 

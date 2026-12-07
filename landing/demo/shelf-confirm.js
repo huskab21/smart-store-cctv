@@ -15,7 +15,7 @@ import { polygonBox } from './rules.js';
  * @typedef {{since: number} & Suspect} Pending
  * @typedef {{ref: Gray | null, refAt: number, clearSince: number | null, pending: Pending | null}} ConfirmState
  * @typedef {{verdict: Verdict, changed: number} & Suspect} ConfirmResult
- * @typedef {{now: number, people: Landmark[][], shelf: Polygon | null, isHolding: boolean, suspect: Suspect | null}} ConfirmInput
+ * @typedef {{now: number, people: Landmark[][], shelves: Polygon[], isHolding: boolean, suspect: Suspect | null}} ConfirmInput
  */
 
 export const CONFIRM_DEFAULTS = Object.freeze({
@@ -30,9 +30,9 @@ export const CONFIRM_DEFAULTS = Object.freeze({
 const FIRST_BODY = 11; // shoulders .. knees, the points that can cover the shelf
 const LAST_BODY = 26;
 
-/** True when no visible body point of anyone is on or next to the shelf's bounding box. @param {Landmark[][]} people @param {Polygon} shelf @param {typeof CONFIRM_DEFAULTS} [cfg] */
-export function isShelfClear(people, shelf, cfg = CONFIRM_DEFAULTS) {
-  return people.every((lms) => isClearOf(lms, shelf, cfg));
+/** True when no visible body point of anyone is on or next to any shelf's bounding box. @param {Landmark[][]} people @param {Polygon[]} shelves @param {typeof CONFIRM_DEFAULTS} [cfg] */
+export function isShelfClear(people, shelves, cfg = CONFIRM_DEFAULTS) {
+  return people.every((lms) => shelves.every((s) => isClearOf(lms, s, cfg)));
 }
 
 /** @param {Landmark[]} lms @param {Polygon} shelf @param {typeof CONFIRM_DEFAULTS} cfg */
@@ -60,10 +60,10 @@ export function createConfirm() {
  * @returns {{state: ConfirmState, result: ConfirmResult | null}}
  */
 export function stepConfirm(prev, input, grab, cfg = CONFIRM_DEFAULTS) {
-  const { now, people, shelf, isHolding, suspect } = input;
-  if (!shelf) return { state: createConfirm(), result: null };
+  const { now, people, shelves, isHolding, suspect } = input;
+  if (shelves.length === 0) return { state: createConfirm(), result: null };
   const s = { ...prev };
-  s.clearSince = isShelfClear(people, shelf, cfg) ? (s.clearSince ?? now) : null;
+  s.clearSince = isShelfClear(people, shelves, cfg) ? (s.clearSince ?? now) : null;
   const isSettled = s.clearSince !== null && now - s.clearSince >= cfg.clearMs;
 
   if (suspect && s.ref && !s.pending) s.pending = { since: now, ...suspect };
@@ -74,7 +74,8 @@ export function stepConfirm(prev, input, grab, cfg = CONFIRM_DEFAULTS) {
       const cur = grab();
       const ref = s.ref;
       const isComparable = cur !== null && ref !== null && cur.width === ref.width && cur.height === ref.height;
-      const changed = isComparable ? changedShare(ref, cur, polygonBox(shelf), undefined, shelf) : 0;
+      // The item came from one shelf: the most changed one decides.
+      const changed = isComparable ? Math.max(...shelves.map((s) => changedShare(ref, cur, polygonBox(s), undefined, s))) : 0;
       /** @type {Verdict} */
       const verdict = !isComparable ? 'unknown' : changed >= cfg.minChange ? 'confirmed' : 'not_confirmed';
       // The shelf after the event is the new baseline.

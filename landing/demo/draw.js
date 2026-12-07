@@ -8,7 +8,7 @@
  * @typedef {import('./rules.js').Polygon} Polygon
  * @typedef {{point: Point | null, isHolding: boolean}} HandView
  * @typedef {{lms: Landmark[] | null, body: BodyZones | null, hands: HandView[], label: string}} PersonView label is empty for one person
- * @typedef {{shelf: Polygon | null, bags: Rect[], draft: Rect | Point[] | null, people: PersonView[]}} Scene
+ * @typedef {{shelves: Polygon[], bags: Rect[], draft: Rect | Point[] | null, people: PersonView[]}} Scene
  */
 
 const BONES = [
@@ -62,7 +62,7 @@ export function drawScene(ctx, scene) {
   ctx.lineWidth = Math.max(2, w / 320);
   ctx.font = `600 ${Math.round(w / 40)}px system-ui, sans-serif`;
 
-  if (scene.shelf) drawOutline(ctx, scene.shelf, '#3b82f6', 'ТАВИУР', true);
+  scene.shelves.forEach((s, i) => drawOutline(ctx, s, '#3b82f6', scene.shelves.length > 1 ? `ТАВИУР ${i + 1}` : 'ТАВИУР', true));
   for (const bag of scene.bags) drawRect(ctx, bag, '#f59e0b', 'УУТ / ЦҮНХ');
   if (Array.isArray(scene.draft)) drawOutline(ctx, scene.draft, '#ffffff', '', false);
   else if (scene.draft) drawRect(ctx, scene.draft, '#ffffff', '', true);

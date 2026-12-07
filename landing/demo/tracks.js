@@ -79,12 +79,12 @@ function freeId(used) {
 }
 
 /**
- * @param {Track} t @param {Landmark[] | null} lms @param {Point | null} centre @param {Polygon | null} shelf
+ * @param {Track} t @param {Landmark[] | null} lms @param {Point | null} centre @param {Polygon[]} shelves
  * @param {Rect[]} bags @param {number} now @param {typeof DEFAULTS} cfg @returns {{track: Track, person: PersonStep}}
  */
-function stepTrack(t, lms, centre, shelf, bags, now, cfg) {
-  const frame = stepFrame(t.tracker, lms, shelf, bags, now, cfg);
-  const scored = stepSuspicion(t.suspicion, lms, shelf, frame.events.map((e) => e.event), now);
+function stepTrack(t, lms, centre, shelves, bags, now, cfg) {
+  const frame = stepFrame(t.tracker, lms, shelves, bags, now, cfg);
+  const scored = stepSuspicion(t.suspicion, lms, shelves, frame.events.map((e) => e.event), now);
   return {
     track: { ...t, tracker: frame.tracker, suspicion: scored.state, centre: centre ?? t.centre, lastSeen: lms ? now : t.lastSeen },
     person: { id: t.id, lms, body: frame.body, views: frame.views, events: frame.events, score: scored.score, alert: scored.alert },
@@ -94,11 +94,11 @@ function stepTrack(t, lms, centre, shelf, bags, now, cfg) {
 /**
  * One frame with all detected poses. Unseen people are stepped with no landmarks until dropped,
  * so a short detection miss does not reset their hands.
- * @param {Track[]} prev @param {Landmark[][]} poses @param {Polygon | null} shelf @param {Rect[]} bags @param {number} now
+ * @param {Track[]} prev @param {Landmark[][]} poses @param {Polygon[]} shelves @param {Rect[]} bags @param {number} now
  * @param {typeof DEFAULTS} [cfg] @param {typeof TRACK_DEFAULTS} [tcfg]
  * @returns {{tracks: Track[], people: PersonStep[]}} people sorted by id
  */
-export function stepTracks(prev, poses, shelf, bags, now, cfg = DEFAULTS, tcfg = TRACK_DEFAULTS) {
+export function stepTracks(prev, poses, shelves, bags, now, cfg = DEFAULTS, tcfg = TRACK_DEFAULTS) {
   const centres = poses.map(bodyCentre);
   const byPose = match(prev, centres, tcfg.maxMove);
   /** @type {Map<number, number>} track index -> pose index */
@@ -116,7 +116,7 @@ export function stepTracks(prev, poses, shelf, bags, now, cfg = DEFAULTS, tcfg =
   });
 
   const steps = todo.map(({ track, pi }) =>
-    stepTrack(track, pi === null ? null : poses[pi], pi === null ? null : centres[pi], shelf, bags, now, cfg),
+    stepTrack(track, pi === null ? null : poses[pi], pi === null ? null : centres[pi], shelves, bags, now, cfg),
   );
   steps.sort((a, b) => a.track.id - b.track.id);
   return { tracks: steps.map((s) => s.track), people: steps.map((s) => s.person) };

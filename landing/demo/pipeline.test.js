@@ -15,7 +15,7 @@ function person(hx, hy, shiftX = 0) {
   return lms;
 }
 
-const SHELF = toShelf({ x1: 0.7, y1: 0.2, x2: 0.95, y2: 0.5 });
+const SHELF = [toShelf({ x1: 0.7, y1: 0.2, x2: 0.95, y2: 0.5 })];
 const AT_SHELF = [0.8, 0.3];
 const AWAY = [0.2, 0.2];
 const IN_POCKET = [0.42, 0.63];

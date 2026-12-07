@@ -3,7 +3,7 @@ import { toShelf } from './rules.js';
 
 /** @typedef {import('./rules.js').Rect} Rect @typedef {import('./rules.js').Point} Point @typedef {import('./rules.js').Polygon} Polygon */
 /** @typedef {'shelf'|'bag'} ZoneKind */
-/** @typedef {{shelf: Polygon | null, bag: Rect | null}} Zones */
+/** @typedef {{shelves: Polygon[], bag: Rect | null}} Zones */
 
 const STORAGE_KEY = 'concealDemo.zones.v1';
 const MIN_SIZE = 0.03;
@@ -21,11 +21,14 @@ function isRect(v) {
 export function loadZones() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { shelf: null, bag: null };
+    if (!raw) return { shelves: [], bag: null };
     const parsed = /** @type {Record<string, unknown>} */ (JSON.parse(raw));
-    return { shelf: toShelf(parsed.shelf), bag: isRect(parsed.bag) ? parsed.bag : null };
+    // Older saves hold one shelf under `shelf`.
+    const list = Array.isArray(parsed.shelves) ? parsed.shelves : [parsed.shelf];
+    const shelves = list.map(toShelf).filter((s) => s !== null);
+    return { shelves, bag: isRect(parsed.bag) ? parsed.bag : null };
   } catch {
-    return { shelf: null, bag: null };
+    return { shelves: [], bag: null };
   }
 }
 
@@ -45,7 +48,7 @@ const clamp01 = (v) => Math.min(1, Math.max(0, v));
  * Shelf: tap corner by corner; a tap on the first corner (or finish()) closes the outline.
  * Bag: drag a rectangle.
  * @param {HTMLCanvasElement} canvas
- * @param {(patch: Partial<Zones>) => void} onDone
+ * @param {(drawn: {shelf: Polygon} | {bag: Rect}) => void} onDone
  */
 export function createZoneDrawer(canvas, onDone) {
   /** @type {ZoneKind | null} */
@@ -69,11 +72,11 @@ export function createZoneDrawer(canvas, onDone) {
     hover = null;
   };
 
-  /** @param {Partial<Zones>} patch */
-  const done = (patch) => {
+  /** @param {{shelf: Polygon} | {bag: Rect}} drawn */
+  const done = (drawn) => {
     mode = null;
     reset();
-    onDone(patch);
+    onDone(drawn);
   };
 
   canvas.addEventListener('pointerdown', (e) => {

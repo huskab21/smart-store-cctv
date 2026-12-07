@@ -6,7 +6,7 @@ import { toShelf } from './rules.js';
 
 const W = 40;
 const H = 30;
-const SHELF = toShelf({ x1: 0.5, y1: 0, x2: 1, y2: 0.5 });
+const SHELF = [toShelf({ x1: 0.5, y1: 0, x2: 1, y2: 0.5 })];
 const SUSPECT = { side: /** @type {const} */ ('right'), place: /** @type {const} */ ('pocket') };
 
 /** @param {(x: number, y: number) => number} pixel @returns {import('../shelf/shelf-diff.js').Gray} */
@@ -36,7 +36,7 @@ function run(frames) {
   let state = createConfirm();
   const results = [];
   for (const f of frames) {
-    const input = { now: f.t, people: f.lms ? [f.lms] : [], shelf: SHELF, isHolding: f.isHolding ?? false, suspect: f.suspect ? SUSPECT : null };
+    const input = { now: f.t, people: f.lms ? [f.lms] : [], shelves: SHELF, isHolding: f.isHolding ?? false, suspect: f.suspect ? SUSPECT : null };
     const out = stepConfirm(state, input, () => f.frame);
     state = out.state;
     if (out.result) results.push(out.result);

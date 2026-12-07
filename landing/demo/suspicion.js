@@ -23,12 +23,12 @@ export function createSuspicion() {
 }
 
 /**
- * @param {SuspicionState} state @param {Landmark[] | null} lms @param {Polygon | null} shelf
+ * @param {SuspicionState} state @param {Landmark[] | null} lms @param {Polygon[]} shelves
  * @param {RuleEvent[]} ruleEvents hand events from stepFrame this frame @param {number} now
  * @returns {{state: SuspicionState, score: number, signals: Signal[], alert: ScoreAlert | null}}
  */
-export function stepSuspicion(state, lms, shelf, ruleEvents, now) {
-  const bodyStep = stepBody(state.body, lms, shelf, now);
+export function stepSuspicion(state, lms, shelves, ruleEvents, now) {
+  const bodyStep = stepBody(state.body, lms, shelves, now);
   const headStep = stepHead(state.head, lms, now);
   /** @type {Signal[]} */
   const signals = [...bodyStep.signals];

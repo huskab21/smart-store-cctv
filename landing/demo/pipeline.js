@@ -37,11 +37,11 @@ function hipCentre(lms) {
 }
 
 /**
- * @param {Tracker} tracker @param {Landmark[] | null} lms @param {Polygon | null} shelf @param {Rect[]} bags
+ * @param {Tracker} tracker @param {Landmark[] | null} lms @param {Polygon[]} shelves @param {Rect[]} bags
  * @param {number} now @param {typeof DEFAULTS} [cfg]
  * @returns {{tracker: Tracker, body: BodyZones | null, views: HandView[], events: SideEvent[]}}
  */
-export function stepFrame(tracker, lms, shelf, bags, now, cfg = DEFAULTS) {
+export function stepFrame(tracker, lms, shelves, bags, now, cfg = DEFAULTS) {
   let hands = tracker.hands;
   const centre = lms ? hipCentre(lms) : null;
   const prev = tracker.hipCentre;
@@ -57,7 +57,7 @@ export function stepFrame(tracker, lms, shelf, bags, now, cfg = DEFAULTS) {
   const events = [];
   for (const side of SIDES) {
     const point = lms ? handPoint(lms, side, cfg.minVisibility) : null;
-    const zone = classifyZone(point, body, shelf, bags, hands[side].phase === 'holding');
+    const zone = classifyZone(point, body, shelves, bags, hands[side].phase === 'holding');
     const out = stepHand(hands[side], zone, now, cfg);
     next[side] = out.state;
     if (out.event) events.push({ side, event: out.event });

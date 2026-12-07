@@ -142,13 +142,13 @@ export function inCircle(p, c) {
 /**
  * Which zone the hand is in. Shelf wins for an empty hand; while holding an item the hiding
  * places win, because a person standing in front of the shelf overlaps the shelf outline.
- * @param {Point | null} hand @param {BodyZones | null} body @param {Polygon | null} shelf @param {Rect[]} bags
+ * @param {Point | null} hand @param {BodyZones | null} body @param {Polygon[]} shelves @param {Rect[]} bags
  * @param {boolean} [isHolding]
  * @returns {Zone}
  */
-export function classifyZone(hand, body, shelf, bags, isHolding = false) {
+export function classifyZone(hand, body, shelves, bags, isHolding = false) {
   if (!hand) return 'none';
-  const inShelf = shelf !== null && inPolygon(hand, shelf);
+  const inShelf = shelves.some((s) => inPolygon(hand, s));
   if (inShelf && !isHolding) return 'shelf';
   if (bags.some((b) => inRect(hand, b))) return 'bag';
   if (body?.pockets.some((c) => inCircle(hand, c))) return 'pocket';

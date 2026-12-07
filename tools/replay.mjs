@@ -16,7 +16,7 @@ import { MARK_WINDOW, scoreAlerts } from './score.mjs';
  * @typedef {{p: number[], n?: number[]}} PoseRow
  * @typedef {{t: number, p: number[] | null, n?: number[], b?: Rect[], ps?: PoseRow[]}} FrameRow p/n: first person, ps: the others
  * @typedef {{t: number, side: string, type: string, place?: string, who?: number}} EventRow
- * @typedef {{t: number, shelf: Polygon | null, bag: Rect | null}} ZoneRow
+ * @typedef {{t: number, shelves: Polygon[], bag: Rect | null}} ZoneRow
  * @typedef {{version: number, zones: ZoneRow[], marks?: {t: number}[], events: EventRow[], frames: FrameRow[]}} Recording
  */
 
@@ -47,9 +47,11 @@ function validate(raw) {
     if (f.b !== undefined && !(Array.isArray(f.b) && f.b.every(isRect))) fail('Bad frame row: b must be a list of rectangles.');
   }
   for (const z of r.zones) {
-    const shelf = z?.shelf === null ? null : toShelf(z?.shelf);
-    if (typeof z?.t !== 'number' || (z.shelf !== null && !shelf) || !(z.bag === null || isRect(z.bag))) fail('Bad zones row.');
-    z.shelf = shelf; // older recordings hold a rectangle: replay it as 4 corners
+    // Older recordings hold one shelf (a rectangle) under `shelf`: replay it as a list of one outline.
+    const list = Array.isArray(z?.shelves) ? z.shelves : z?.shelf == null ? [] : [z.shelf];
+    const shelves = list.map(toShelf);
+    if (typeof z?.t !== 'number' || shelves.includes(null) || !(z.bag === null || isRect(z.bag))) fail('Bad zones row.');
+    z.shelves = shelves;
   }
   if (r.marks !== undefined && !(Array.isArray(r.marks) && r.marks.every((m) => typeof m?.t === 'number'))) fail('Bad marks: each mark needs t (number).');
   return /** @type {Recording} */ (raw);
@@ -108,9 +110,9 @@ function replay(rec, cfg) {
   const scoreAlertTimes = [];
   for (const frame of rec.frames) {
     while (zoneIdx + 1 < rec.zones.length && rec.zones[zoneIdx + 1].t <= frame.t) zoneIdx += 1;
-    const zone = rec.zones[zoneIdx] ?? { shelf: null, bag: null };
+    const zone = rec.zones[zoneIdx] ?? { shelves: [], bag: null };
     const bags = [...(zone.bag ? [zone.bag] : []), ...(frame.b ?? [])];
-    const step = stepTracks(tracks, framePoses(frame), zone.shelf, bags, frame.t, cfg);
+    const step = stepTracks(tracks, framePoses(frame), zone.shelves, bags, frame.t, cfg);
     tracks = step.tracks;
     for (const person of step.people) {
       for (const { side, event } of person.events) {

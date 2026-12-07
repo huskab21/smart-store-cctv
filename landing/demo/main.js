@@ -53,7 +53,10 @@ function setZones(next) {
   setDrawing(null);
 }
 
-const drawer = createZoneDrawer(canvas, (patch) => setZones({ ...zones, ...patch }));
+// Each drawn shelf is added; a new bag replaces the old one.
+const drawer = createZoneDrawer(canvas, (drawn) =>
+  setZones('shelf' in drawn ? { ...zones, shelves: [...zones.shelves, drawn.shelf] } : { ...zones, bag: drawn.bag }),
+);
 
 /** @param {'shelf'|'bag'|null} mode */
 function setDrawing(mode) {
@@ -126,7 +129,7 @@ function loop(vision) {
     if (now - bagsSeenAt > BAG_HOLD_MS) autoBags = [];
     const bags = zones.bag ? [zones.bag, ...autoBags] : autoBags;
 
-    const out = stepTracks(tracks, poses, zones.shelf, bags, now, DEFAULTS);
+    const out = stepTracks(tracks, poses, zones.shelves, bags, now, DEFAULTS);
     tracks = out.tracks;
     const { people } = out;
     recorder.addFrame(now, poses, autoBags);
@@ -135,14 +138,14 @@ function loop(vision) {
       for (const { side, event } of p.events) report(side, event, now, p.id, tagOf(p.id));
       if (p.alert) addLog(log, tagOf(p.id) + scoreAlertText(p.alert), true, snapshot(video, canvas));
     }
-    const shelfNote = shelfWatch({ now, people: poses, shelf: zones.shelf, isHolding }, people.flatMap((p) => p.events));
+    const shelfNote = shelfWatch({ now, people: poses, shelves: zones.shelves, isHolding }, people.flatMap((p) => p.events));
     if (shelfNote) addLog(log, shelfNote.text, shelfNote.isSuspicious, shelfNote.isSuspicious ? snapshot(video, canvas) : null);
     meter.update(Math.max(0, ...people.map((p) => p.score)));
 
     if (poses.length === 0) status.normal('Хүн харагдахгүй байна', now);
-    else if (!zones.shelf) status.normal('Эхлээд «Тавиур зурах»-аар тавиураа зурна уу', now);
+    else if (zones.shelves.length === 0) status.normal('Эхлээд «Тавиур зурах»-аар тавиураа зурна уу', now);
     const views = people.map((p) => ({ lms: p.lms, body: p.body, hands: p.views, label: people.length > 1 ? `Хүн ${p.id}` : '' }));
-    drawScene(ctx, { shelf: zones.shelf, bags, draft: drawer.getDraft(), people: views });
+    drawScene(ctx, { shelves: zones.shelves, bags, draft: drawer.getDraft(), people: views });
   };
   requestAnimationFrame(tick);
 }
@@ -194,7 +197,7 @@ shelfBtn.addEventListener('click', () => {
   else if (!drawer.finish()) setDrawing(null);
 });
 bagBtn.addEventListener('click', () => setDrawing(drawer.getMode() === 'bag' ? null : 'bag'));
-clearBtn.addEventListener('click', () => setZones({ shelf: null, bag: null }));
+clearBtn.addEventListener('click', () => setZones({ shelves: [], bag: null }));
 recordBtn.addEventListener('click', () => void toggleRecording().catch(() => showError('Бичлэгийг хадгалж чадсангүй. Дахин оролдоно уу.')));
 markBtn.addEventListener('click', () => addLog(log, `Тэмдэг #${recorder.addMark(performance.now())}`, false, null));
 window.addEventListener('beforeunload', (e) => {
