@@ -1,10 +1,10 @@
 // Pure body-posture rules (shelf loitering and crouching): no DOM, no MediaPipe.
 // Coordinates are normalised (0..1) image coordinates, as MediaPipe returns them.
-import { LM } from './rules.js';
+import { LM, polygonBox } from './rules.js';
 
 /**
  * @typedef {import('./rules.js').Landmark} Landmark
- * @typedef {import('./rules.js').Rect} Rect
+ * @typedef {import('./rules.js').Polygon} Polygon
  * @typedef {'shelf_loiter' | 'crouch'} BodySignal
  * @typedef {{loiterSince: number | null, loiterFired: boolean, crouchSince: number | null, crouchFired: boolean}} BodyState
  */
@@ -38,9 +38,9 @@ function isVisible(lm, minVis) {
 }
 
 /**
- * Check whether the hip centre is inside the shelf rect expanded by loiterMargin.
+ * Check whether the hip centre is inside the shelf's bounding box expanded by loiterMargin.
  * @param {Landmark[]} lms
- * @param {Rect | null} shelf
+ * @param {Polygon | null} shelf
  * @param {typeof BODY_DEFAULTS} cfg
  * @returns {boolean}
  */
@@ -52,12 +52,8 @@ function isLoitering(lms, shelf, cfg) {
   const x = (lh.x + rh.x) / 2;
   const y = (lh.y + rh.y) / 2;
   const m = cfg.loiterMargin;
-  return (
-    x >= Math.min(shelf.x1, shelf.x2) - m &&
-    x <= Math.max(shelf.x1, shelf.x2) + m &&
-    y >= Math.min(shelf.y1, shelf.y2) - m &&
-    y <= Math.max(shelf.y1, shelf.y2) + m
-  );
+  const box = polygonBox(shelf);
+  return x >= box.x1 - m && x <= box.x2 + m && y >= box.y1 - m && y <= box.y2 + m;
 }
 
 /**
@@ -105,7 +101,7 @@ function stepDwell(active, prevSince, prevFired, now, dwellMs, strict) {
  * Advance loiter and crouch detectors for one pose frame.
  * @param {BodyState} state
  * @param {Landmark[] | null} lms
- * @param {Rect | null} shelf
+ * @param {Polygon | null} shelf
  * @param {number} now
  * @param {typeof BODY_DEFAULTS} [cfg]
  * @returns {{state: BodyState, signals: Array<BodySignal>}}

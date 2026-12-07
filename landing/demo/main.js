@@ -53,13 +53,14 @@ function setZones(next) {
   setDrawing(null);
 }
 
-const drawer = createZoneDrawer(canvas, (kind, rect) => setZones({ ...zones, [kind]: rect }));
+const drawer = createZoneDrawer(canvas, (patch) => setZones({ ...zones, ...patch }));
 
 /** @param {'shelf'|'bag'|null} mode */
 function setDrawing(mode) {
   drawer.setMode(mode);
   stage.classList.toggle('is-drawing', mode !== null);
   shelfBtn.classList.toggle('is-active', mode === 'shelf');
+  shelfBtn.textContent = mode === 'shelf' ? 'Дуусгах' : 'Тавиур зурах';
   bagBtn.classList.toggle('is-active', mode === 'bag');
 }
 
@@ -187,7 +188,11 @@ async function start() {
 }
 
 startBtn.addEventListener('click', () => void start());
-shelfBtn.addEventListener('click', () => setDrawing(drawer.getMode() === 'shelf' ? null : 'shelf'));
+// While drawing the shelf the button reads «Дуусгах»: it closes the outline, or cancels with fewer than 3 corners.
+shelfBtn.addEventListener('click', () => {
+  if (drawer.getMode() !== 'shelf') setDrawing('shelf');
+  else if (!drawer.finish()) setDrawing(null);
+});
 bagBtn.addEventListener('click', () => setDrawing(drawer.getMode() === 'bag' ? null : 'bag'));
 clearBtn.addEventListener('click', () => setZones({ shelf: null, bag: null }));
 recordBtn.addEventListener('click', () => void toggleRecording().catch(() => showError('Бичлэгийг хадгалж чадсангүй. Дахин оролдоно уу.')));

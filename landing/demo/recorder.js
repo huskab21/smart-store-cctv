@@ -6,12 +6,13 @@ import { packLandmarks } from './pipeline.js';
 /**
  * @typedef {import('./rules.js').Landmark} Landmark
  * @typedef {import('./rules.js').Rect} Rect
+ * @typedef {import('./rules.js').Polygon} Polygon
  * @typedef {import('./rules.js').RuleEvent} RuleEvent
- * @typedef {{shelf: Rect | null, bag: Rect | null}} Zones
+ * @typedef {{shelf: Polygon | null, bag: Rect | null}} Zones
  * @typedef {{p: number[], n?: number[]}} PoseRow
  * @typedef {{t: number, p: number[] | null, n?: number[], b?: Rect[], ps?: PoseRow[]}} FrameRow p/n: first person, ps: the others
  * @typedef {{t: number, side: string, type: string, place?: string, who?: number}} EventRow
- * @typedef {{t: number, shelf: Rect | null, bag: Rect | null}} ZoneRow
+ * @typedef {{t: number, shelf: Polygon | null, bag: Rect | null}} ZoneRow
  * @typedef {{t: number}} MarkRow
  */
 

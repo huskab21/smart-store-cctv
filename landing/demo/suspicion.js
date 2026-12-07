@@ -7,6 +7,7 @@ import { SCORE_DEFAULTS, createScore, signalFromEvent, stepScore } from './score
 /**
  * @typedef {import('./rules.js').Landmark} Landmark
  * @typedef {import('./rules.js').Rect} Rect
+ * @typedef {import('./rules.js').Polygon} Polygon
  * @typedef {import('./rules.js').RuleEvent} RuleEvent
  * @typedef {import('./score.js').Signal} Signal
  * @typedef {import('./score.js').ScoreAlert} ScoreAlert
@@ -22,7 +23,7 @@ export function createSuspicion() {
 }
 
 /**
- * @param {SuspicionState} state @param {Landmark[] | null} lms @param {Rect | null} shelf
+ * @param {SuspicionState} state @param {Landmark[] | null} lms @param {Polygon | null} shelf
  * @param {RuleEvent[]} ruleEvents hand events from stepFrame this frame @param {number} now
  * @returns {{state: SuspicionState, score: number, signals: Signal[], alert: ScoreAlert | null}}
  */

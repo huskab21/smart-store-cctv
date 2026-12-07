@@ -1,7 +1,7 @@
 // Run: node --test landing/demo/*.test.js
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LM } from './rules.js';
+import { LM, toShelf } from './rules.js';
 import { bodyCentre, createTracks, isAnyHolding, stepTracks } from './tracks.js';
 
 /** Standing person, centre x = 0.5 + shiftX, right wrist at (hx, hy). @param {number} hx @param {number} hy @param {number} shiftX */
@@ -15,7 +15,7 @@ function person(hx, hy, shiftX = 0) {
   return lms;
 }
 
-const SHELF = { x1: 0.7, y1: 0.2, x2: 0.95, y2: 0.5 };
+const SHELF = toShelf({ x1: 0.7, y1: 0.2, x2: 0.95, y2: 0.5 });
 const LEFT = -0.35; // a second person standing on the left, hands down
 const idle = () => person(0.1, 0.9, LEFT);
 

@@ -31,6 +31,7 @@ export const DEFAULTS = Object.freeze({
  * @typedef {{x:number, y:number, visibility?:number}} Landmark
  * @typedef {{x:number, y:number}} Point
  * @typedef {{x1:number, y1:number, x2:number, y2:number}} Rect
+ * @typedef {Point[]} Polygon shelf outline, 3+ corners in drawing order
  * @typedef {{cx:number, cy:number, r:number}} Circle
  * @typedef {{pockets: Circle[], chest: Rect}} BodyZones
  * @typedef {'shelf'|'pocket'|'chest'|'bag'|'none'} Zone
@@ -96,6 +97,43 @@ export function inRect(p, r) {
   return p.x >= Math.min(r.x1, r.x2) && p.x <= Math.max(r.x1, r.x2) && p.y >= Math.min(r.y1, r.y2) && p.y <= Math.max(r.y1, r.y2);
 }
 
+/** Even-odd ray cast, so any simple outline (also a concave one) works. @param {Point} p @param {Polygon} poly */
+export function inPolygon(p, poly) {
+  let isInside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i];
+    const b = poly[j];
+    if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) isInside = !isInside;
+  }
+  return isInside;
+}
+
+/** Bounding box of an outline. @param {Polygon} poly @returns {Rect} */
+export function polygonBox(poly) {
+  const xs = poly.map((p) => p.x);
+  const ys = poly.map((p) => p.y);
+  return { x1: Math.min(...xs), y1: Math.min(...ys), x2: Math.max(...xs), y2: Math.max(...ys) };
+}
+
+/** @param {unknown} v */
+const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+
+/**
+ * Validates a saved or recorded shelf. Old saves and recordings hold a rectangle: it becomes 4 corners.
+ * @param {unknown} v @returns {Polygon | null}
+ */
+export function toShelf(v) {
+  if (Array.isArray(v)) {
+    const isValid = v.length >= 3 && v.every((p) => typeof p === 'object' && p !== null && isNum(p.x) && isNum(p.y));
+    return isValid ? v.map((p) => ({ x: p.x, y: p.y })) : null;
+  }
+  if (typeof v !== 'object' || v === null) return null;
+  const r = /** @type {Record<string, unknown>} */ (v);
+  if (![r.x1, r.y1, r.x2, r.y2].every(isNum)) return null;
+  const [x1, y1, x2, y2] = /** @type {number[]} */ ([r.x1, r.y1, r.x2, r.y2]);
+  return [{ x: x1, y: y1 }, { x: x2, y: y1 }, { x: x2, y: y2 }, { x: x1, y: y2 }];
+}
+
 /** @param {Point} p @param {Circle} c */
 export function inCircle(p, c) {
   return Math.hypot(p.x - c.cx, p.y - c.cy) <= c.r;
@@ -103,14 +141,14 @@ export function inCircle(p, c) {
 
 /**
  * Which zone the hand is in. Shelf wins for an empty hand; while holding an item the hiding
- * places win, because a person standing in front of the shelf overlaps the shelf box.
- * @param {Point | null} hand @param {BodyZones | null} body @param {Rect | null} shelf @param {Rect[]} bags
+ * places win, because a person standing in front of the shelf overlaps the shelf outline.
+ * @param {Point | null} hand @param {BodyZones | null} body @param {Polygon | null} shelf @param {Rect[]} bags
  * @param {boolean} [isHolding]
  * @returns {Zone}
  */
 export function classifyZone(hand, body, shelf, bags, isHolding = false) {
   if (!hand) return 'none';
-  const inShelf = shelf !== null && inRect(hand, shelf);
+  const inShelf = shelf !== null && inPolygon(hand, shelf);
   if (inShelf && !isHolding) return 'shelf';
   if (bags.some((b) => inRect(hand, b))) return 'bag';
   if (body?.pockets.some((c) => inCircle(hand, c))) return 'pocket';
