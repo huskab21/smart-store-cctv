@@ -38,3 +38,6 @@ faces/
 
 # Exported vision models (built by services/vision/export_model.py)
 services/vision/models/
+
+# Face photos of watchlisted people: biometric data, never commit
+services/vision/watchlist/

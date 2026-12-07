@@ -16,6 +16,7 @@ import supervision as sv
 from trackers import ByteTrackTracker
 
 from detector import MotionGate, detect_people, load_detector
+from faces import FaceWatch
 
 DEFAULT_MODEL = Path(__file__).parent / "models" / "rfdetr-nano.xml"
 
@@ -51,11 +52,18 @@ def main() -> int:
     # Defaults sized for a shop's cash-register PC (weak CPU, no GPU).
     ap.add_argument("--rate", type=float, default=5, help="frames analysed per second; the rest are skipped")
     ap.add_argument("--show", action="store_true", help="open a window with boxes and the zone")
+    ap.add_argument("--watchlist", type=Path, help="folder of face photos (<name>.jpg) to recognise")
+    ap.add_argument("--face-match", type=float, default=0.6, help="min face similarity 0..1 for a watchlist hit")
     args = ap.parse_args()
     if not args.model.exists():
         print(f"model not found: {args.model} (run export_model.py on the team PC)", file=sys.stderr)
         return 1
     lower_priority()
+    try:
+        faces = FaceWatch(args.watchlist, args.face_match, args.device) if args.watchlist else None
+    except (OSError, ValueError) as err:
+        print(f"bad --watchlist: {err}", file=sys.stderr)
+        return 1
 
     cap = cv2.VideoCapture(args.source)
     ok, frame = cap.read()
@@ -80,6 +88,7 @@ def main() -> int:
     leave_after = round(fps * 0.5)  # out of the zone this many frames => "leave"; stops flicker on the border
     detections = sv.Detections.empty()
     last_inside: dict = {}  # track id -> last frame index it was inside
+    face_tried: dict = {}  # track id -> last frame index its face was checked; -1 once matched
     index = 0
 
     # shortcut: no RTSP reconnect, the loop ends when the stream drops; add a retry before running unattended.
@@ -97,6 +106,19 @@ def main() -> int:
         for track in [k for k, seen in last_inside.items() if index - seen > leave_after]:
             print(json.dumps({"t": t, "track": track, "event": "leave"}), flush=True)
             del last_inside[track]
+
+        if faces:
+            for track, box in zip(detections.tracker_id, detections.xyxy.astype(int)):
+                track = int(track)
+                last = face_tried.get(track)
+                if last == -1 or (last is not None and index - last < fps):  # one try per second per person
+                    continue
+                face_tried[track] = index
+                x1, y1, x2, y2 = np.clip(box, 0, [frame.shape[1], frame.shape[0]] * 2)
+                hit = faces.match(frame[y1 : y1 + max((y2 - y1) // 2, 1), x1:x2]) if x2 > x1 and y2 > y1 else None  # top half holds the face
+                if hit:
+                    face_tried[track] = -1
+                    print(json.dumps({"t": t, "track": track, "event": "watchlist", "name": hit[0], "score": round(hit[1], 2)}), flush=True)
 
         if args.show:
             view = sv.draw_polygon(frame.copy(), polygon, sv.Color.RED)
