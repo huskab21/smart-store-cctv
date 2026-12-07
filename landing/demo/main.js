@@ -6,6 +6,7 @@ import { drawScene } from './draw.js';
 import { eventText } from './messages.js';
 import { createShelfWatch } from './shelf-watch.js';
 import { createRecorder } from './recorder.js';
+import { cameraError, openCamera } from './camera.js';
 import { ALERT_THRESHOLD } from './suspicion.js';
 import { createScoreMeter, scoreAlertText } from './score-meter.js';
 
@@ -27,6 +28,7 @@ const stage = byId('stage');
 const errorBox = byId('error');
 const log = /** @type {HTMLUListElement} */ (byId('log'));
 const startBtn = /** @type {HTMLButtonElement} */ (byId('start'));
+const fileInput = /** @type {HTMLInputElement} */ (byId('videoFile'));
 const shelfBtn = /** @type {HTMLButtonElement} */ (byId('drawShelf'));
 const bagBtn = /** @type {HTMLButtonElement} */ (byId('drawBag'));
 const clearBtn = /** @type {HTMLButtonElement} */ (byId('clearZones'));
@@ -91,8 +93,8 @@ async function toggleRecording() {
     addLog(log, `Бичлэг хадгаллаа: ${frames} кадр${hasVideo ? ' + видео' : ' (видео энэ browser дээр бичигдэхгүй)'}`, false, null);
     return;
   }
-  if (!(video.srcObject instanceof MediaStream)) return;
-  recorder.start(video.srcObject, zones, DEFAULTS, performance.now());
+  const stream = video.srcObject instanceof MediaStream ? video.srcObject : video.captureStream();
+  recorder.start(stream, zones, DEFAULTS, performance.now());
   recordBtn.textContent = 'Зогсоох';
   recordBtn.classList.add('is-active');
   markBtn.disabled = false;
@@ -147,14 +149,11 @@ function loop(vision) {
   requestAnimationFrame(tick);
 }
 
-async function start() {
-  startBtn.disabled = true;
+/** @param {() => Promise<void>} openSource @param {(err: unknown) => string} errorText */
+async function start(openSource, errorText) {
+  const enable = (/** @type {boolean} */ on) => [startBtn, fileInput].forEach((el) => (el.disabled = !on));
+  enable(false);
   errorBox.hidden = true;
-  if (!navigator.mediaDevices?.getUserMedia) {
-    showError('Камер зөвхөн HTTPS хаяг эсвэл localhost дээр ажиллана.');
-    startBtn.disabled = false;
-    return;
-  }
   status.off('Загвар татаж байна… (эхний удаа 10–20 сек)');
   /** @type {import('./vision.js').Vision} */
   let vision;
@@ -163,31 +162,37 @@ async function start() {
     vision = await mod.loadVision();
   } catch {
     showError('Загвар татаж чадсангүй. Интернэтээ шалгаад дахин оролдоно уу.');
-    startBtn.disabled = false;
+    enable(true);
     return;
   }
   try {
-    video.srcObject = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: 'environment', width: { ideal: 640 }, height: { ideal: 480 } },
-      audio: false,
-    });
-    await video.play();
+    await openSource();
   } catch (err) {
-    const denied = err instanceof DOMException && err.name === 'NotAllowedError';
-    showError(denied ? 'Камерын зөвшөөрөл өгөөгүй байна. Browser-ийн тохиргооноос зөвшөөрөөд дахин дарна уу.' : 'Камер нээж чадсангүй. Өөр апп камер ашиглаж байгаа эсэхийг шалгана уу.');
-    startBtn.disabled = false;
+    showError(errorText(err));
+    enable(true);
     return;
   }
   canvas.width = video.videoWidth;
   canvas.height = video.videoHeight;
   stage.style.aspectRatio = `${video.videoWidth} / ${video.videoHeight}`;
   startBtn.hidden = true;
+  fileInput.closest('label')?.setAttribute('hidden', '');
   [shelfBtn, bagBtn, clearBtn, recordBtn].forEach((b) => (b.disabled = false));
   status.normal('Бэлэн. Тавиураа зураад туршаарай.', performance.now());
   loop(vision);
 }
 
-startBtn.addEventListener('click', () => void start());
+startBtn.addEventListener('click', () => {
+  if (!navigator.mediaDevices?.getUserMedia) return showError('Камер зөвхөн HTTPS хаяг эсвэл localhost дээр ажиллана.');
+  void start(() => openCamera(video), cameraError);
+});
+// A saved CCTV clip instead of the live camera, to test the rules on real footage.
+fileInput.addEventListener('change', () => {
+  const file = fileInput.files?.[0];
+  if (!file) return;
+  video.src = URL.createObjectURL(file);
+  void start(() => video.play(), () => 'Видеог нээж чадсангүй. MP4 эсвэл WebM файл сонгоно уу.');
+});
 // While drawing the shelf the button reads «Дуусгах»: it closes the outline, or cancels with fewer than 3 corners.
 shelfBtn.addEventListener('click', () => {
   if (drawer.getMode() !== 'shelf') setDrawing('shelf');
