@@ -1,0 +1,69 @@
+# smart-store-cctv: shared context for Claude
+
+Two team members run Claude Code on their own Macs. Each Claude's memory stays on its own machine, so shared
+decisions live here and in PRs. Update this file in the PR that changes a decision.
+
+- Reply in Mongolian; code, comments, commits and PRs in English. Follow `CONTRIBUTING.md` (branches, commits, never-commit list).
+- Work on your own branch, `git pull` first, open a PR and ask the other person to review. Never push to someone else's branch.
+
+## Layout
+
+- `landing/demo/`: browser demo, MediaPipe pose + rules (shelf → pocket / chest / bag = suspicious).
+  The «Видео файл» button runs a saved clip through the same rules; «Бичих» saves pose JSON for `tools/replay.mjs`.
+- `services/vision/`: Python service for the shop's cash-register PC. RF-DETR Nano on OpenVINO (no torch at runtime),
+  ByteTrack, shelf `PolygonZone`, optional face watchlist (`faces.py`, `--watchlist`).
+- `tools/`: `replay.mjs` (replay a demo recording), `score.mjs` (alerts vs marks).
+
+## Checks (run before saying a task is done)
+
+```bash
+node --test landing/demo/*.test.js landing/shelf/*.test.js tools/*.test.mjs
+cd services/vision && .venv/bin/python -m unittest test_faces test_detect
+```
+
+## Shared data: `data/` is the Google Drive folder `smart-store-data`
+
+Footage, labels and trained models never go to git (customer faces, size). `data/` is a symlink to the shared
+Drive folder, so both Macs see the same files. One-time link (Google Drive for desktop installed and signed in;
+if the folder was shared with you, first "Add shortcut to My Drive"):
+
+```bash
+cd ~/smart-store-cctv
+DRIVE="$(ls -d ~/Library/CloudStorage/GoogleDrive-*/My\ Drive/smart-store-data | head -1)"
+[ -d data ] && [ ! -L data ] && rsync -a data/ "$DRIVE"/ && mv data data.local-backup
+ln -s "$DRIVE" data
+```
+
+- `data/samples/`: clips. `data/out/`: outputs of scripts.
+- `data/labels.csv`: one row per labelled event, seconds from clip start:
+  `file,start_s,end_s,label,note`. Labels: `pocket`, `chest`, `bag`, `normal`, `walkout`.
+- Never send footage, face crops or watchlist photos to outside services (Gemini, web tools).
+
+## Measure a clip
+
+```bash
+cd services/vision
+.venv/bin/python measure.py ../../data/samples/<clip>.mp4 --save ../../data/out/<clip>
+```
+
+Prints people per frame, track ids, ms per frame and tracks with a usable face. Same settings as `detect.py`.
+
+## Decisions and results so far
+
+- Runtime has no torch and only Apache/MIT/BSD libraries (`ultralytics` is AGPL, removed). RF-DETR runs at f32:
+  f16 found 6 of 18 people. INT8 found 0 people on an Apple CPU.
+- Face watchlist: OMZ `face-detection-retail-0004` + `face-reidentification-retail-0095`. Face confidence 0.9:
+  0.6 accepted a sweater, 0.8 the back of a head. `--face-match 0.6` is still untuned.
+- Results on 2 internet store clips (Mac M2, 2 threads): RF-DETR ~190 ms/frame, so 5 frames/s barely fits; a
+  weaker register PC needs `--rate 2-3`. ByteTrack switched ids often (37 ids for ~15-20 people). Overhead cameras
+  give usable faces only near the camera; recognition needs an entrance camera at face height.
+- Training plan: actions (pocket, chest, bag) are learnt from pose sequences, not from RF-DETR boxes. Staged
+  recordings are fine: 50-100 per action, 5+ people, plus many `normal` clips. RF-DETR fine-tuning, if ever
+  needed, runs on Colab (8 GB Macs are too small).
+
+## Open bug: hiding in a pocket shows as normal
+
+`data/samples/theft-1.mp4`, 3-6 s: the man hides snacks in his hoodie. The demo logs "took from shelf" at 3.2 s but
+no hide event (score 2/4). The clip is edited (zooms, camera cuts), so alerts after a cut are not meaningful.
+Next: record its pose JSON with «Бичих», replay with `tools/replay.mjs`, find why the pocket step is lost
+(item-in-hand state timing, or a hoodie front pocket sitting outside the hip pocket zones). Debug, don't guess thresholds.
