@@ -7,13 +7,23 @@ file and prints one JSON line each time a tracked person enters or leaves the sh
 import argparse
 import json
 import sys
+from pathlib import Path
 
 import cv2
 import numpy as np
+import psutil
 import supervision as sv
-from ultralytics import YOLO
+from trackers import ByteTrackTracker
 
-PERSON_CLASS = 0  # COCO class id for "person"
+from detector import MotionGate, detect_people, load_detector
+
+DEFAULT_MODEL = Path(__file__).parent / "models" / "rfdetr-nano.xml"
+
+
+def lower_priority() -> None:
+    """Run below the cash-register software so the till never waits on us."""
+    me = psutil.Process()
+    me.nice(psutil.BELOW_NORMAL_PRIORITY_CLASS if sys.platform == "win32" else 10)
 
 
 def parse_zone(text: str, width: int, height: int) -> np.ndarray:
@@ -34,13 +44,18 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("source", help="rtsp://... URL or a video file path")
     ap.add_argument("--zone", required=True, help='shelf outline, e.g. \'[{"x":0.2,"y":0.3},...]\'')
-    ap.add_argument("--model", default="yolo11n.pt", help="YOLO weights (downloaded on first run)")
+    ap.add_argument("--model", type=Path, default=DEFAULT_MODEL, help="OpenVINO IR from export_model.py")
+    ap.add_argument("--device", default="CPU", help="OpenVINO device: CPU, GPU (Intel iGPU) or AUTO")
+    ap.add_argument("--threads", type=int, default=2, help="CPU threads for the model")
     ap.add_argument("--conf", type=float, default=0.4, help="min person confidence")
     # Defaults sized for a shop's cash-register PC (weak CPU, no GPU).
     ap.add_argument("--rate", type=float, default=5, help="frames analysed per second; the rest are skipped")
-    ap.add_argument("--imgsz", type=int, default=640, help="model input size in px; 416 is faster but misses small people")
     ap.add_argument("--show", action="store_true", help="open a window with boxes and the zone")
     args = ap.parse_args()
+    if not args.model.exists():
+        print(f"model not found: {args.model} (run export_model.py on the team PC)", file=sys.stderr)
+        return 1
+    lower_priority()
 
     cap = cv2.VideoCapture(args.source)
     ok, frame = cap.read()
@@ -55,20 +70,24 @@ def main() -> int:
 
     # shortcut: frame index / fps is the clock (RTSP with no fps falls back to 25); use wall time for live alerts.
     fps = cap.get(cv2.CAP_PROP_FPS) or 25
-    model = YOLO(args.model)
+    model = load_detector(args.model, args.device, args.threads)
+    motion = MotionGate()
     step = max(1, round(fps / args.rate))  # analyse every step-th source frame
-    tracker = sv.ByteTrack(frame_rate=max(1, round(fps / step)))
+    tracker = ByteTrackTracker(frame_rate=fps / step)
     # Centre, not feet: the camera looks down at the shelf, so feet rarely fall inside its outline.
     zone = sv.PolygonZone(polygon, triggering_anchors=(sv.Position.CENTER,))
     box_annotator, label_annotator = sv.BoxAnnotator(), sv.LabelAnnotator()
     leave_after = round(fps * 0.5)  # out of the zone this many frames => "leave"; stops flicker on the border
+    detections = sv.Detections.empty()
     last_inside: dict = {}  # track id -> last frame index it was inside
     index = 0
 
     # shortcut: no RTSP reconnect, the loop ends when the stream drops; add a retry before running unattended.
     while ok:
-        result = model(frame, classes=[PERSON_CLASS], conf=args.conf, imgsz=args.imgsz, verbose=False)[0]
-        detections = tracker.update_with_detections(sv.Detections.from_ultralytics(result))
+        # Empty, still shop: skip the model. While anyone is tracked keep running it, a still shopper must not vanish.
+        if motion.moved(frame) or len(detections):
+            detections = tracker.update(detect_people(model, frame, args.conf))
+            detections = detections[detections.tracker_id >= 0]  # -1 = not yet confirmed
         in_zone = zone.trigger(detections)
         t = round(index / fps, 2)
         for track in sorted(int(t_id) for t_id, hit in zip(detections.tracker_id, in_zone) if hit):

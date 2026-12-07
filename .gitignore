@@ -35,3 +35,6 @@ faces/
 .vscode/*
 !.vscode/settings.json
 .idea/
+
+# Exported vision models (built by services/vision/export_model.py)
+services/vision/models/
