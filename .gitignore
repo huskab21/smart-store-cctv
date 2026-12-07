@@ -12,6 +12,8 @@ venv/
 
 # Data and media (never commit)
 data/
+# /data also covers data as a symlink to the shared Google Drive folder
+/data
 recordings/
 clips/
 faces/
