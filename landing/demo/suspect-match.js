@@ -89,6 +89,18 @@ export function bestMatch(suspects, face, clothes, cfg = MATCH_DEFAULTS) {
   return best && { name: best.name, face: best.face, clothes: best.clothes };
 }
 
+/**
+ * Drop entries of people who left: track ids are reused, so a returning suspect would stay muted.
+ * Keys are "<personId>:..." strings or person ids.
+ * @param {Set<string> | Map<number, number>} seen @param {number[]} liveIds
+ */
+export function forgetGone(seen, liveIds) {
+  for (const key of [...seen.keys()]) {
+    const id = typeof key === 'number' ? key : Number(String(key).split(':')[0]);
+    if (!liveIds.includes(id)) seen.delete(/** @type {never} */ (key));
+  }
+}
+
 /** @param {SuspectHit} hit */
 export function hitText(hit) {
   const pct = (/** @type {number | null} */ v) => (v === null ? 'харагдахгүй' : `${Math.round(v * 100)}%`);
