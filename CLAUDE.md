@@ -52,8 +52,10 @@ Prints people per frame, track ids, ms per frame and tracks with a usable face. 
 
 - Runtime has no torch and only Apache/MIT/BSD libraries (`ultralytics` is AGPL, removed). RF-DETR runs at f32:
   f16 found 6 of 18 people. INT8 found 0 people on an Apple CPU.
-- Face watchlist: OMZ `face-detection-retail-0004` + `face-reidentification-retail-0095`. Face confidence 0.9:
-  0.6 accepted a sweater, 0.8 the back of a head. `--face-match 0.6` is still untuned.
+- Face watchlist: OpenCV's built-in YuNet (detect, MIT) + SFace (recognise, Apache-2.0) from opencv_zoo, replacing OMZ
+  retail-0004/0095. Skip insightface (non-commercial weights). Face score 0.8: YuNet scores angled faces lower; on
+  the sample clips every face >= 0.8 was real (same 5/1/1 face tracks as the old 0.9 OMZ). `--face-match 0.363`
+  is the SFace authors' value, still untuned on shop footage.
 - Results on 2 internet store clips (Mac M2, 2 threads): RF-DETR ~190 ms/frame, so 5 frames/s barely fits; a
   weaker register PC needs `--rate 2-3`. ByteTrack switched ids often (37 ids for ~15-20 people). Overhead cameras
   give usable faces only near the camera; recognition needs an entrance camera at face height.

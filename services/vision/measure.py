@@ -13,7 +13,6 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-import openvino as ov
 from trackers import ByteTrackTracker
 
 import faces
@@ -33,9 +32,8 @@ def main() -> int:
     if not cap.isOpened():
         print(f"cannot read video {args.video}", file=sys.stderr)
         return 1
-    faces.download_models()
     model = load_detector(DEFAULT_MODEL, "CPU", args.threads)
-    face_detector = ov.Core().compile_model(str(faces.MODELS_DIR / f"{faces.FACE_DETECTOR}.xml"), "CPU")
+    face_detector, _ = faces.load_models()
     if args.save:
         args.save.mkdir(parents=True, exist_ok=True)
 
@@ -60,12 +58,14 @@ def main() -> int:
             track_ids.update(int(t) for t in found.tracker_id)
             if index % round(fps) == 0:
                 for track, (x1, y1, x2, y2) in zip(found.tracker_id, np.clip(found.xyxy.astype(int), 0, None)):
-                    face = faces.find_face(face_detector, frame[y1 : y1 + max((y2 - y1) // 2, 1), x1:x2]) if x2 > x1 and y2 > y1 else None
+                    head = frame[y1 : y1 + max((y2 - y1) // 2, 1), x1:x2]
+                    face = faces.find_face(face_detector, head) if x2 > x1 and y2 > y1 else None
                     if face is None:
                         continue
                     face_tracks.add(int(track))
                     if args.save and saved < 20:
-                        cv2.imwrite(str(args.save / f"face-{saved}.jpg"), face)
+                        fx, fy, fw, fh = np.maximum(face[:4], 0).astype(int)
+                        cv2.imwrite(str(args.save / f"face-{saved}.jpg"), head[fy : fy + fh, fx : fx + fw])
                         saved += 1
             if args.save and len(counts) == 50:
                 view = frame.copy()
