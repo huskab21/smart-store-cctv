@@ -1,0 +1,4 @@
+# Team PC only: train the action classifier with train.py. Not needed on the cash-register PC.
+-r requirements.txt
+mediapipe>=0.10.14
+scikit-learn>=1.5
