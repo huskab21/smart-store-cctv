@@ -54,14 +54,14 @@ def main() -> int:
     ap.add_argument("--rate", type=float, default=5, help="frames analysed per second; the rest are skipped")
     ap.add_argument("--show", action="store_true", help="open a window with boxes and the zone")
     ap.add_argument("--watchlist", type=Path, help="folder of face photos (<name>.jpg) to recognise")
-    ap.add_argument("--face-match", type=float, default=0.6, help="min face similarity 0..1 for a watchlist hit")
+    ap.add_argument("--face-match", type=float, default=0.363, help="min face similarity 0..1 (SFace authors' value) for a watchlist hit")
     args = ap.parse_args()
     if not args.model.exists():
         print(f"model not found: {args.model} (run export_model.py on the team PC)", file=sys.stderr)
         return 1
     lower_priority()
     try:
-        faces = FaceWatch(args.watchlist, args.face_match, args.device) if args.watchlist else None
+        faces = FaceWatch(args.watchlist, args.face_match) if args.watchlist else None
     except (OSError, ValueError) as err:
         print(f"bad --watchlist: {err}", file=sys.stderr)
         return 1
