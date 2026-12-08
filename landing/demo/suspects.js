@@ -85,6 +85,7 @@ export function createSuspects({ button, video, canvas, log, status }) {
   let people = [];
   const triedAt = new Map(); // person id -> last check time
   const reported = new Set(); // "personId:name", so each track alerts once per suspect
+  const matched = new Map(); // person id -> suspect name, kept while that track stays on screen
   let isBusy = false;
 
   const getModels = () => {
@@ -127,6 +128,7 @@ export function createSuspects({ button, video, canvas, log, status }) {
       people = next;
       forgetGone(reported, next.map((p) => p.id));
       forgetGone(triedAt, next.map((p) => p.id));
+      forgetGone(matched, next.map((p) => p.id));
       if (!models || suspects.length === 0 || isBusy) return;
       const person = next.find((p) => p.lms && now - (triedAt.get(p.id) ?? -Infinity) >= CHECK_EVERY_MS);
       if (!person?.lms) return;
@@ -135,7 +137,9 @@ export function createSuspects({ button, video, canvas, log, status }) {
       describe(models, video, person.lms)
         .then(({ face, clothes }) => {
           const hit = bestMatch(suspects, face, clothes);
-          if (!hit || reported.has(`${person.id}:${hit.name}`)) return;
+          if (!hit) return;
+          matched.set(person.id, hit.name);
+          if (reported.has(`${person.id}:${hit.name}`)) return;
           reported.add(`${person.id}:${hit.name}`);
           const tag = next.length > 1 ? `Хүн ${person.id} · ` : '';
           status.suspicious(tag + hitText(hit), performance.now());
@@ -143,6 +147,10 @@ export function createSuspects({ button, video, canvas, log, status }) {
         })
         .catch(() => {}) // a failed check is retried on the next second
         .finally(() => (isBusy = false));
+    },
+    /** Suspect name recognised on this person, or null. @param {number} id */
+    nameOf(id) {
+      return matched.get(id) ?? null;
     },
   };
 }

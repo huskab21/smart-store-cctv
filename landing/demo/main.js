@@ -144,11 +144,16 @@ function loop(vision) {
     if (shelfNote) addLog(log, shelfNote.text, shelfNote.isSuspicious, shelfNote.isSuspicious ? snapshot(video, canvas) : null);
     meter.update(Math.max(0, ...people.map((p) => p.score)));
     suspects.update(people, now);
+    const seenSuspect = people.map((p) => suspects.nameOf(p.id)).find(Boolean);
+    if (seenSuspect) status.suspicious(`${seenSuspect} камерт харагдаж байна`, now); // stay red while they are on screen
 
     if (poses.length === 0) status.normal('Хүн харагдахгүй байна', now);
     else if (!zones.shelf) status.normal('Эхлээд «Тавиур зурах»-аар тавиураа зурна уу', now);
-    const views = people.map((p) => ({ lms: p.lms, body: p.body, hands: p.views, label: people.length > 1 ? `Хүн ${p.id}` : '',
-      isSuspicious: p.score >= ALERT_THRESHOLD }));
+    const views = people.map((p) => {
+      const name = suspects.nameOf(p.id);
+      const label = [people.length > 1 ? `Хүн ${p.id}` : '', name ?? ''].filter(Boolean).join(' · ');
+      return { lms: p.lms, body: p.body, hands: p.views, label, isSuspicious: p.score >= ALERT_THRESHOLD || name !== null };
+    });
     drawScene(ctx, { shelf: zones.shelf, bags, draft: drawer.getDraft(), people: views });
   };
   requestAnimationFrame(tick);
