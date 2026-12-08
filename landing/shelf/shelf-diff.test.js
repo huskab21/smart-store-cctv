@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkZone, changedShare, edgeDensity, toGray } from './shelf-diff.js';
+import { checkZone, changedShare, edgeDensity, fillShare, lowStreaks, toGray } from './shelf-diff.js';
 
 const W = 40;
 const H = 30;
@@ -69,4 +69,30 @@ test('changedShare with an outline ignores changes outside it', () => {
   const leftTriangle = [{ x: 0, y: 0 }, { x: 0.5, y: 0 }, { x: 0, y: 1 }];
   assert.ok(changedShare(full, rightChanged, WHOLE) > 0.3);
   assert.equal(changedShare(full, rightChanged, WHOLE, undefined, leftTriangle), 0);
+});
+
+test('fill level follows how much of the shelf is left', () => {
+  const upTo = (/** @type {number} */ share) => image((x, y) => (x < W * share ? boxes(x, y) : 120));
+  assert.equal(fillShare(full, full, WHOLE), 1);
+  assert.equal(fillShare(full, empty, WHOLE), 0);
+  const quarter = checkZone(full, upTo(0.25), WHOLE);
+  assert.equal(quarter.status, 'low');
+  assert.ok(Math.abs(quarter.fill - 0.25) < 0.05, `fill ${quarter.fill}`);
+  const most = checkZone(full, upTo(0.75), WHOLE);
+  assert.equal(most.status, 'changed'); // some taken, not running low yet
+  assert.ok(Math.abs(most.fill - 0.75) < 0.05, `fill ${most.fill}`);
+});
+
+test('a busy column does not hide an empty one', () => {
+  // Left half emptied, right half has twice the edges (1-px stripes) of the reference.
+  const busy = image((x, y) => (x < W / 2 ? 120 : x % 2 ? 200 : 40));
+  assert.ok(edgeDensity(busy, WHOLE) > edgeDensity(full, WHOLE) * 0.9); // whole-zone density alone looks full
+  assert.ok(fillShare(full, busy, WHOLE) <= 0.55);
+});
+
+test('low streaks count repeats and reset on a good check', () => {
+  const low = checkZone(full, empty, WHOLE);
+  const ok = checkZone(full, full, WHOLE);
+  assert.deepEqual(lowStreaks([], [low, ok, null]), [1, 0, 0]);
+  assert.deepEqual(lowStreaks([1, 0, 0], [low, low, ok]), [2, 1, 0]);
 });

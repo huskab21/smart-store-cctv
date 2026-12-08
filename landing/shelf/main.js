@@ -1,8 +1,8 @@
 // Empty-shelf check page: the owner draws shelf zones, takes a photo of the full shelf, then
 // each check compares the zones with it (shelf-diff.js). Everything stays in the browser.
 import { createZoneDrawer, addLog } from '../demo/ui.js';
-import { checkZone } from './shelf-diff.js';
-import { STATUS_VIEW, isReady, drawCover, grabGray, drawZones, thumbnail } from './view.js';
+import { SHELF_DEFAULTS, checkZone, lowStreaks } from './shelf-diff.js';
+import { isReady, drawCover, grabGray, drawZones, thumbnail, zoneText } from './view.js';
 
 /**
  * @typedef {import('../demo/rules.js').Rect} Rect
@@ -39,6 +39,7 @@ let reference = null;
 let zones = loadShelfZones();
 /** @type {(ZoneCheck | null)[]} */
 let results = zones.map(() => null);
+let streaks = /** @type {number[]} */ ([]); // low checks in a row per zone
 /** @type {number | null} */
 let autoTimer = null;
 
@@ -142,6 +143,7 @@ function setReference() {
   if (!source) return;
   reference = grabGray(source);
   results = zones.map(() => null);
+  streaks = [];
   detail.textContent = reference
     ? 'Дүүрэн үеийн зураг хадгалагдлаа. Бараа авсны дараа «Шалгах» дарна уу.'
     : 'Зураг авч чадсангүй. Дахин оролдоно уу.';
@@ -157,11 +159,10 @@ function runCheck() {
   }
   const ref = reference;
   results = zones.map((z) => checkZone(ref, current, z));
-  const flagged = results
-    .map((r, i) => ({ r, i }))
-    .filter(({ r }) => r && r.status !== 'ok')
-    .map(({ r, i }) => `${i + 1}: ${STATUS_VIEW[r?.status ?? 'unknown'].text}`);
-  const isBad = results.some((r) => r?.status === 'maybe_empty');
+  streaks = lowStreaks(streaks, results);
+  const flagged = results.flatMap((r, i) => (r && r.status !== 'ok' ? [zoneText(r, i)] : []));
+  const need = autoBox.checked ? SHELF_DEFAULTS.confirmChecks : 1; // one manual check is enough
+  const isBad = streaks.some((n) => n >= need);
   detail.textContent = flagged.length ? flagged.join(' · ') : 'Бүх тавиур хэвийн.';
   requestAnimationFrame(() => addLog(log, detail.textContent ?? '', isBad, isBad ? thumbnail(canvas) : null));
 }
