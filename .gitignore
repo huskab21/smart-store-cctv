@@ -11,7 +11,9 @@ venv/
 .pytest_cache/
 
 # Data and media (never commit)
-data/
+# No trailing slash: data is a symlink to the shared Drive folder
+data
+data.local-backup/
 # /data also covers data as a symlink to the shared Google Drive folder
 /data
 recordings/
