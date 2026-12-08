@@ -1,0 +1,87 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+
+const NAV = [
+  { id: "problem", label: "Асуудал" },
+  { id: "features", label: "Боломж" },
+  { id: "how", label: "Яаж ажилладаг" },
+  { id: "try", label: "Туршиж үзэх" },
+  { id: "who", label: "Хэнд" },
+  { id: "privacy", label: "Нууцлал" },
+  { id: "pricing", label: "Үнэ" },
+  { id: "faq", label: "Асуулт" },
+];
+
+export default function SiteHeader() {
+  const topRef = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState<string | null>(null);
+
+  // Expose the real header height to CSS (snap points depend on it)
+  useEffect(() => {
+    const el = topRef.current;
+    if (!el) return;
+    const setTopH = () =>
+      document.documentElement.style.setProperty("--top-h", el.offsetHeight + "px");
+    setTopH();
+    const ro = new ResizeObserver(setTopH);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // Highlight the section currently in view in the menu
+  useEffect(() => {
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) setActive(entry.target.id);
+        });
+      },
+      { rootMargin: "-40% 0px -55% 0px" }
+    );
+    NAV.forEach(({ id }) => {
+      const el = document.getElementById(id);
+      if (el) observer.observe(el);
+    });
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <div className="site-top" ref={topRef}>
+      <div className="topbar">
+        Хүнсний дэлгүүрт зориулсан <b>AI камер</b> · Туршилтын хувилбар
+      </div>
+      <header className="header">
+        <div className="wrap header-in">
+          <a href="#home" className="logo">
+            <span className="logo-dot"></span>Смарт<em>Кам</em>
+          </a>
+          <nav className={`top-nav${open ? " open" : ""}`}>
+            {NAV.map(({ id, label }) => (
+              <a
+                key={id}
+                href={`#${id}`}
+                className={active === id ? "active" : undefined}
+                onClick={() => setOpen(false)}
+              >
+                {label}
+              </a>
+            ))}
+          </nav>
+          <a href="#contact" className="btn solid sm">
+            Демо авах <span aria-hidden="true">→</span>
+          </a>
+          <button
+            className="menu-btn"
+            aria-label="Цэс нээх"
+            aria-expanded={open}
+            onClick={() => setOpen((o) => !o)}
+          >
+            ☰
+          </button>
+        </div>
+      </header>
+    </div>
+  );
+}
