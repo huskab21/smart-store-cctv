@@ -86,7 +86,7 @@ function drawPerson(ctx, person) {
     ctx.strokeStyle = 'rgba(168,85,247,0.8)';
     for (const c of person.body.pockets) {
       ctx.beginPath();
-      ctx.ellipse(c.cx * w, c.cy * h, c.r * w, c.r * h, 0, 0, Math.PI * 2);
+      ctx.ellipse(c.cx * w, c.cy * h, c.rx * w, c.ry * h, 0, 0, Math.PI * 2);
       ctx.stroke();
     }
   }

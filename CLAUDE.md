@@ -63,9 +63,13 @@ Prints people per frame, track ids, ms per frame and tracks with a usable face. 
   recordings are fine: 50-100 per action, 5+ people, plus many `normal` clips. RF-DETR fine-tuning, if ever
   needed, runs on Colab (8 GB Macs are too small).
 
-## Open bug: hiding in a pocket shows as normal
+## Fixed: hiding in a hoodie pocket showed as normal (theft-1)
 
-`data/samples/theft-1.mp4`, 3-6 s: the man hides snacks in his hoodie. The demo logs "took from shelf" at 3.2 s but
-no hide event (score 2/4). The clip is edited (zooms, camera cuts), so alerts after a cut are not meaningful.
-Next: record its pose JSON with «Бичих», replay with `tools/replay.mjs`, find why the pocket step is lost
-(item-in-hand state timing, or a hoodie front pocket sitting outside the hip pocket zones). Debug, don't guess thresholds.
+`data/samples/theft-1.mp4`, 3-6 s, side view: the hand held the snacks 0.2-0.6 torso *in front* of the body line
+(hoodie pocket), outside the chest box, and jumped between pocket/chest/none so the dwell kept restarting. Also
+zones mixed image-share x and y (portrait video: 56% too narrow; 16:9 CCTV: 1.78x too wide). Fix: zones sized in
+pixels (`aspect`), side-view chest box reaches `sideReach` 0.3 torso toward the nose, pocket <-> chest is one dwell.
+Replay (poses from Python MediaPipe lite with visibility): theft-1 alert at 5.2 s (main: none in 3-6 s). 0.5 fired at
+3.7 s while the hand was still at the shelf, so 0.3. theft-2 (far overhead CCTV) is still missed by the rules.
+Limit: from 2D pose, holding an item in front of the belly looks like hiding it; the pose-sequence model is the
+long-term answer. Old recordings have no `cfg.aspect` and replay as square.
