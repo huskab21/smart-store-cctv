@@ -113,6 +113,21 @@ button.is-active {
   outline: 2px solid var(--accent);
 }
 
+/* the file picker looks like the other buttons */
+.file-btn {
+  flex: 1 1 140px;
+  min-height: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  background: var(--panel);
+  cursor: pointer;
+}
+
+.file-btn:focus-within {
+  outline: 2px solid var(--accent);
+}
+
 button:disabled {
   opacity: 0.45;
 }
