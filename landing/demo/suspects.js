@@ -2,7 +2,7 @@
 // Face: face-api (MIT, tfjs). Clothes: MediaPipe image embedder on the shoulders-to-hips crop.
 // Suspects live in memory only: biometric data is never stored or sent anywhere.
 import { addLog, snapshot } from './ui.js';
-import { bestMatch, headBox, hitText, torsoBox } from './suspect-match.js';
+import { bestMatch, forgetGone, headBox, hitText, torsoBox } from './suspect-match.js';
 
 const FACE_API = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/dist/face-api.esm.js';
 const FACE_MODELS = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/model';
@@ -110,7 +110,7 @@ export function createSuspects({ button, video, canvas, log, status }) {
       suspects.push({ name, face, clothes });
       reported.add(`${person.id}:${name}`); // don't alert on the person we just saved
       const parts = [face ? 'царай' : null, clothes ? 'хувцас' : null].filter(Boolean).join(', ');
-      const missing = face ? '' : ' (царай харагдсангүй, зөвхөн хувцсаар таньна)';
+      const missing = (face ? '' : ' (царай харагдсангүй, зөвхөн хувцсаар таньна)') + '. Камераас гараад буцаж ороход танина.';
       addLog(log, `${name} нэмэгдлээ: ${parts}${missing}`, false, headImg && face ? headImg.toDataURL('image/jpeg', 0.8) : frame);
     } catch {
       modelsLoading = null; // let the next click retry the download
@@ -125,6 +125,8 @@ export function createSuspects({ button, video, canvas, log, status }) {
     /** Call every frame with the tracked people. @param {Person[]} next @param {number} now */
     update(next, now) {
       people = next;
+      forgetGone(reported, next.map((p) => p.id));
+      forgetGone(triedAt, next.map((p) => p.id));
       if (!models || suspects.length === 0 || isBusy) return;
       const person = next.find((p) => p.lms && now - (triedAt.get(p.id) ?? -Infinity) >= CHECK_EVERY_MS);
       if (!person?.lms) return;

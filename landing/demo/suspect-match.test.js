@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bestMatch, headBox, hitText, torsoBox } from './suspect-match.js';
+import { bestMatch, forgetGone, headBox, hitText, torsoBox } from './suspect-match.js';
 
 const f = (/** @type {number[]} */ v) => Float32Array.from(v);
 
@@ -41,4 +41,13 @@ test('crop boxes need enough visible landmarks', () => {
 
 test('hit text shows both scores', () => {
   assert.equal(hitText({ name: 'Сэжигтэн 1', face: 0.62, clothes: null }), 'Сэжигтэн 1 танигдлаа · царай 62% · хувцас харагдахгүй');
+});
+
+test('forgets people who left, so a reused track id alerts again', () => {
+  const reported = new Set(['1:Сэжигтэн 1', '2:Сэжигтэн 1']);
+  const tried = new Map([[1, 0], [2, 0]]);
+  forgetGone(reported, [2]);
+  forgetGone(tried, [2]);
+  assert.deepEqual([...reported], ['2:Сэжигтэн 1']);
+  assert.deepEqual([...tried.keys()], [2]);
 });
