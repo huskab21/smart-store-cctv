@@ -143,7 +143,8 @@ function loop(vision) {
 
     if (poses.length === 0) status.normal('Хүн харагдахгүй байна', now);
     else if (!zones.shelf) status.normal('Эхлээд «Тавиур зурах»-аар тавиураа зурна уу', now);
-    const views = people.map((p) => ({ lms: p.lms, body: p.body, hands: p.views, label: people.length > 1 ? `Хүн ${p.id}` : '' }));
+    const views = people.map((p) => ({ lms: p.lms, body: p.body, hands: p.views, label: people.length > 1 ? `Хүн ${p.id}` : '',
+      isSuspicious: p.score >= ALERT_THRESHOLD }));
     drawScene(ctx, { shelf: zones.shelf, bags, draft: drawer.getDraft(), people: views });
   };
   requestAnimationFrame(tick);

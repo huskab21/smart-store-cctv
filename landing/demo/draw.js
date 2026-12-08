@@ -7,14 +7,22 @@
  * @typedef {import('./rules.js').Point} Point
  * @typedef {import('./rules.js').Polygon} Polygon
  * @typedef {{point: Point | null, isHolding: boolean}} HandView
- * @typedef {{lms: Landmark[] | null, body: BodyZones | null, hands: HandView[], label: string}} PersonView label is empty for one person
+ * @typedef {{lms: Landmark[] | null, body: BodyZones | null, hands: HandView[], label: string, isSuspicious: boolean}} PersonView
  * @typedef {{shelf: Polygon | null, bags: Rect[], draft: Rect | Point[] | null, people: PersonView[]}} Scene
  */
 
-const BONES = [
-  [11, 12], [11, 13], [13, 15], [12, 14], [14, 16],
-  [11, 23], [12, 24], [23, 24], [23, 25], [24, 26],
+// MediaPipe pose landmark pairs, coloured by body part like common pose overlays.
+const BONE_GROUPS = [
+  { color: '#4ade80', bones: [[0, 2], [0, 5], [2, 7], [5, 8], [9, 10]] }, // head
+  { color: '#e879f9', bones: [[11, 12], [11, 23], [12, 24], [23, 24]] }, // torso
+  { color: '#3b82f6', bones: [[11, 13], [13, 15], [12, 14], [14, 16]] }, // arms
+  { color: '#fb923c', bones: [[23, 25], [25, 27], [24, 26], [26, 28], [27, 31], [28, 32]] }, // legs
 ];
+const NORMAL = '#22c55e';
+const SUSPICIOUS = '#ef4444';
+
+/** @param {Landmark | undefined} p @returns {p is Landmark} */
+const isSeen = (p) => !!p && (p.visibility ?? 1) >= 0.5;
 
 /**
  * @param {CanvasRenderingContext2D} ctx @param {Rect} r @param {string} color @param {string} label @param {boolean} [dashed]
@@ -83,25 +91,9 @@ function drawPerson(ctx, person) {
     }
   }
 
-  const lms = person.lms;
-  if (lms) {
-    ctx.strokeStyle = 'rgba(255,255,255,0.7)';
-    for (const [a, b] of BONES) {
-      const p = lms[a];
-      const q = lms[b];
-      if (!p || !q || (p.visibility ?? 1) < 0.5 || (q.visibility ?? 1) < 0.5) continue;
-      ctx.beginPath();
-      ctx.moveTo(p.x * w, p.y * h);
-      ctx.lineTo(q.x * w, q.y * h);
-      ctx.stroke();
-    }
-  }
-
-  const top = lms ? [lms[11], lms[12]].filter((p) => p && (p.visibility ?? 1) >= 0.5) : [];
-  if (person.label && top.length > 0) {
-    ctx.fillStyle = '#ffffff';
-    const x = top.reduce((s, p) => s + p.x, 0) / top.length;
-    ctx.fillText(person.label, x * w, Math.min(...top.map((p) => p.y)) * h - w / 30);
+  if (person.lms) {
+    drawSkeleton(ctx, person.lms);
+    drawStatusBox(ctx, person.lms, person);
   }
 
   for (const hand of person.hands) {
@@ -111,4 +103,56 @@ function drawPerson(ctx, person) {
     ctx.arc(hand.point.x * w, hand.point.y * h, w / 70, 0, Math.PI * 2);
     ctx.fill();
   }
+}
+
+/** @param {CanvasRenderingContext2D} ctx @param {Landmark[]} lms */
+function drawSkeleton(ctx, lms) {
+  const { width: w, height: h } = ctx.canvas;
+  for (const { color, bones } of BONE_GROUPS) {
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    for (const [a, b] of bones) {
+      const p = lms[a];
+      const q = lms[b];
+      if (!isSeen(p) || !isSeen(q)) continue;
+      ctx.beginPath();
+      ctx.moveTo(p.x * w, p.y * h);
+      ctx.lineTo(q.x * w, q.y * h);
+      ctx.stroke();
+      for (const j of [p, q]) {
+        ctx.beginPath();
+        ctx.arc(j.x * w, j.y * h, w / 160, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+}
+
+/**
+ * Box around the visible joints with a status tag: green normal, red suspicious.
+ * @param {CanvasRenderingContext2D} ctx @param {Landmark[]} lms @param {PersonView} person
+ */
+function drawStatusBox(ctx, lms, person) {
+  const { width: w, height: h } = ctx.canvas;
+  const seen = lms.filter(isSeen);
+  if (seen.length === 0) return;
+  const pad = 0.03;
+  const x1 = Math.max(0, Math.min(...seen.map((p) => p.x)) - pad) * w;
+  const y1 = Math.max(0, Math.min(...seen.map((p) => p.y)) - pad * 1.5) * h;
+  const x2 = Math.min(1, Math.max(...seen.map((p) => p.x)) + pad) * w;
+  const y2 = Math.min(1, Math.max(...seen.map((p) => p.y)) + pad) * h;
+  const color = person.isSuspicious ? SUSPICIOUS : NORMAL;
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth *= 1.5;
+  ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
+  const text = (person.label ? `${person.label} · ` : '') + (person.isSuspicious ? 'Сэжигтэй' : 'Хэвийн');
+  const tagH = w / 28;
+  const tagY = Math.max(0, y1 - tagH);
+  ctx.fillStyle = color;
+  ctx.fillRect(x1, tagY, ctx.measureText(text).width + 12, tagH);
+  ctx.fillStyle = '#ffffff';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, x1 + 6, tagY + tagH / 2);
+  ctx.restore();
 }
