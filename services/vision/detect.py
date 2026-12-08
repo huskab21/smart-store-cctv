@@ -15,6 +15,7 @@ import psutil
 import supervision as sv
 from trackers import ByteTrackTracker
 
+from alerts import notify
 from detector import MotionGate, detect_people, load_detector
 from faces import FaceWatch
 
@@ -119,6 +120,7 @@ def main() -> int:
                 if hit:
                     face_tried[track] = -1
                     print(json.dumps({"t": t, "track": track, "event": "watchlist", "name": hit[0], "score": round(hit[1], 2)}), flush=True)
+                    notify(f"Сэжигтэй этгээд: {hit[0]} ({hit[1]:.0%} төстэй)")
 
         if args.show:
             view = sv.draw_polygon(frame.copy(), polygon, sv.Color.RED)
