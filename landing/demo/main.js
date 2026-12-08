@@ -9,6 +9,7 @@ import { createRecorder } from './recorder.js';
 import { cameraError, openCamera } from './camera.js';
 import { ALERT_THRESHOLD } from './suspicion.js';
 import { createScoreMeter, scoreAlertText } from './score-meter.js';
+import { createSuspects } from './suspects.js';
 
 /** @typedef {import('./rules.js').Rect} Rect @typedef {import('./rules.js').Landmark} Landmark @typedef {import('./rules.js').RuleEvent} RuleEvent */
 
@@ -42,6 +43,8 @@ let zones = loadZones();
 let tracks = createTracks();
 const shelfWatch = createShelfWatch(video);
 const recorder = createRecorder();
+const suspectBtn = /** @type {HTMLButtonElement} */ (byId('addSuspect'));
+const suspects = createSuspects({ button: suspectBtn, video, canvas, log, status });
 /** @type {Rect[]} */
 let autoBags = [];
 let bagsSeenAt = 0;
@@ -140,6 +143,7 @@ function loop(vision) {
     const shelfNote = shelfWatch({ now, people: poses, shelf: zones.shelf, isHolding }, people.flatMap((p) => p.events));
     if (shelfNote) addLog(log, shelfNote.text, shelfNote.isSuspicious, shelfNote.isSuspicious ? snapshot(video, canvas) : null);
     meter.update(Math.max(0, ...people.map((p) => p.score)));
+    suspects.update(people, now);
 
     if (poses.length === 0) status.normal('Хүн харагдахгүй байна', now);
     else if (!zones.shelf) status.normal('Эхлээд «Тавиур зурах»-аар тавиураа зурна уу', now);
@@ -178,7 +182,7 @@ async function start(openSource, errorText) {
   stage.style.aspectRatio = `${video.videoWidth} / ${video.videoHeight}`;
   startBtn.hidden = true;
   fileInput.closest('label')?.setAttribute('hidden', '');
-  [shelfBtn, bagBtn, clearBtn, recordBtn].forEach((b) => (b.disabled = false));
+  [shelfBtn, bagBtn, clearBtn, recordBtn, suspectBtn].forEach((b) => (b.disabled = false));
   status.normal('Бэлэн. Тавиураа зураад туршаарай.', performance.now());
   loop(vision);
 }
