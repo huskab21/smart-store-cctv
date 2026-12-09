@@ -11,7 +11,6 @@ import csv
 import sys
 from collections import Counter
 from pathlib import Path
-from urllib.request import urlretrieve
 
 import cv2
 import joblib
@@ -23,12 +22,9 @@ from sklearn.metrics import classification_report
 from sklearn.model_selection import LeaveOneGroupOut, cross_val_predict
 
 from actions import FPS, clip_samples
+from poses import download_pose_model
 
 DATA = Path(__file__).resolve().parents[2] / "data"
-POSE_MODEL = Path(__file__).parent / "models" / "pose_landmarker_lite.task"
-# Same model as the browser demo (landing/demo/vision.js), so features match there.
-POSE_URL = ("https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/"
-            "pose_landmarker_lite.task")
 
 
 def read_labels(path: Path) -> dict[str, list[tuple[float, float, str]]]:
@@ -44,10 +40,7 @@ def extract_poses(clip: Path) -> np.ndarray:
 
     shortcut: one person per frame (the most prominent), upgrade to tracked people when clips have crowds.
     """
-    if not POSE_MODEL.exists():
-        POSE_MODEL.parent.mkdir(exist_ok=True)
-        urlretrieve(POSE_URL, POSE_MODEL)
-    options = vision.PoseLandmarkerOptions(base_options=BaseOptions(model_asset_path=str(POSE_MODEL)),
+    options = vision.PoseLandmarkerOptions(base_options=BaseOptions(model_asset_path=str(download_pose_model())),
                                            running_mode=vision.RunningMode.VIDEO, num_poses=1)
     video = cv2.VideoCapture(str(clip))
     clip_fps = video.get(cv2.CAP_PROP_FPS) or 25
