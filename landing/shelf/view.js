@@ -16,6 +16,7 @@ export const GRAB_HEIGHT = 240;
 export const STATUS_VIEW = {
   ok: { text: 'хэвийн', color: '#16a34a' },
   changed: { text: 'өөрчлөгдсөн', color: '#b45309' },
+  low: { text: 'дуусч байна', color: '#ea580c' },
   maybe_empty: { text: 'хоосон байж магадгүй', color: '#dc2626' },
   unknown: { text: 'шалгах боломжгүй', color: '#9aa0ad' },
 };
@@ -67,7 +68,7 @@ export function drawZones(ctx, zones, results, draft) {
     const color = results[i] ? view.color : '#3b82f6';
     ctx.strokeStyle = color;
     ctx.strokeRect(z.x1 * width, z.y1 * height, (z.x2 - z.x1) * width, (z.y2 - z.y1) * height);
-    const label = results[i] ? `${i + 1}: ${view.text}` : `${i + 1}`;
+    const label = results[i] ? zoneText(results[i], i) : `${i + 1}`;
     ctx.fillStyle = 'rgba(0, 0, 0, 0.6)';
     ctx.fillRect(z.x1 * width, z.y1 * height, ctx.measureText(label).width + 12, 26);
     ctx.fillStyle = color;
@@ -79,6 +80,12 @@ export function drawZones(ctx, zones, results, draft) {
     ctx.strokeRect(draft.x1 * width, draft.y1 * height, (draft.x2 - draft.x1) * width, (draft.y2 - draft.y1) * height);
     ctx.setLineDash([]);
   }
+}
+
+/** «2: дуусч байна · ~25%», the share left is shown once the zone could be judged. @param {ZoneCheck} r @param {number} i */
+export function zoneText(r, i) {
+  const left = r.status === 'unknown' ? '' : ` · ~${Math.round(r.fill * 100)}%`;
+  return `${i + 1}: ${STATUS_VIEW[r.status].text}${left}`;
 }
 
 /** Small JPEG of what the page shows, for the log. @param {HTMLCanvasElement} canvas */

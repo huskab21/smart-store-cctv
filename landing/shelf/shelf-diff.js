@@ -6,15 +6,18 @@ import { inPolygon } from '../demo/rules.js';
  * @typedef {import('../demo/rules.js').Rect} Rect
  * @typedef {import('../demo/rules.js').Polygon} Polygon
  * @typedef {{width: number, height: number, data: Uint8Array}} Gray one byte per pixel
- * @typedef {'ok' | 'changed' | 'maybe_empty' | 'unknown'} ZoneStatus
- * @typedef {{status: ZoneStatus, changed: number, refEdges: number, curEdges: number, edgeDrop: number}} ZoneCheck
+ * @typedef {'ok' | 'changed' | 'low' | 'maybe_empty' | 'unknown'} ZoneStatus
+ * @typedef {{status: ZoneStatus, changed: number, refEdges: number, curEdges: number, fill: number}} ZoneCheck fill: 0..1 of the full shelf
  */
 
 export const SHELF_DEFAULTS = Object.freeze({
   pixelDelta: 30, // brightness change (after removing the zone's mean) that counts as a changed pixel
   edgeThreshold: 40, // |dx| + |dy| that counts as an edge pixel (product outlines, labels)
   changedRatio: 0.25, // zone counts as changed when this share of its pixels changed
-  emptyEdgeDrop: 0.5, // maybe empty when edge density falls by this share vs the full shelf
+  strips: 8, // the zone is split into this many columns, so a busy column cannot hide an empty one
+  lowFill: 0.3, // «дуусч байна» below this share of the full shelf
+  emptyFill: 0.1, // «хоосон» at or below this share
+  confirmChecks: 2, // auto mode alerts only after this many low checks in a row: a passer-by does not count
   minEdgeDensity: 0.02, // reference zone this plain cannot be judged
 });
 
@@ -69,7 +72,11 @@ export function changedShare(ref, cur, rect, cfg = SHELF_DEFAULTS, outline = nul
 /** Share of zone pixels on an edge. A stocked shelf has many edges, an empty back panel few. @param {Gray} g @param {Rect} rect @param {typeof SHELF_DEFAULTS} [cfg] */
 export function edgeDensity(g, rect, cfg = SHELF_DEFAULTS) {
   const b = bounds(g, rect);
-  if (!b) return 0;
+  return b ? edgesIn(g, b, cfg) : 0;
+}
+
+/** @param {Gray} g @param {{x0: number, x1: number, y0: number, y1: number}} b @param {typeof SHELF_DEFAULTS} cfg */
+function edgesIn(g, b, cfg) {
   let edges = 0;
   for (let y = b.y0; y < b.y1 - 1; y++) {
     for (let x = b.x0; x < b.x1 - 1; x++) {
@@ -78,26 +85,54 @@ export function edgeDensity(g, rect, cfg = SHELF_DEFAULTS) {
       if (grad > cfg.edgeThreshold) edges++;
     }
   }
-  return edges / ((b.x1 - b.x0 - 1) * (b.y1 - b.y0 - 1));
+  return edges / Math.max(1, (b.x1 - b.x0 - 1) * (b.y1 - b.y0 - 1));
+}
+
+/**
+ * How full the zone is vs the reference, 0..1: the mean over columns of current / reference edge
+ * density, each capped at 1. Plain columns of the reference (a price strip, a gap) are skipped.
+ * @param {Gray} ref @param {Gray} cur @param {Rect} rect @param {typeof SHELF_DEFAULTS} [cfg]
+ */
+export function fillShare(ref, cur, rect, cfg = SHELF_DEFAULTS) {
+  const b = bounds(ref, rect);
+  if (!b) return 0;
+  const width = (b.x1 - b.x0) / cfg.strips;
+  const ratios = [];
+  for (let k = 0; k < cfg.strips; k++) {
+    const strip = { ...b, x0: Math.round(b.x0 + k * width), x1: Math.round(b.x0 + (k + 1) * width) };
+    if (strip.x1 - strip.x0 < 2) continue;
+    const refEdges = edgesIn(ref, strip, cfg);
+    if (refEdges >= cfg.minEdgeDensity) ratios.push(Math.min(1, edgesIn(cur, strip, cfg) / refEdges));
+  }
+  return ratios.length ? ratios.reduce((a, v) => a + v, 0) / ratios.length : 0;
+}
+
+/**
+ * Low checks in a row per zone, for alerting only when a low reading repeats.
+ * @param {number[]} prev @param {(ZoneCheck | null)[]} results
+ */
+export function lowStreaks(prev, results) {
+  return results.map((r, i) => (r?.status === 'low' || r?.status === 'maybe_empty' ? (prev[i] ?? 0) + 1 : 0));
 }
 
 /**
  * Compares one zone of the current snapshot with the full-shelf reference.
- * maybe_empty wins over changed: an emptied shelf is also a changed one.
+ * maybe_empty and low win over changed: an emptied shelf is also a changed one.
  * @param {Gray} ref @param {Gray} cur @param {Rect} rect @param {typeof SHELF_DEFAULTS} [cfg]
  * @returns {ZoneCheck}
  */
 export function checkZone(ref, cur, rect, cfg = SHELF_DEFAULTS) {
-  const unknown = { status: /** @type {ZoneStatus} */ ('unknown'), changed: 0, refEdges: 0, curEdges: 0, edgeDrop: 0 };
+  const unknown = { status: /** @type {ZoneStatus} */ ('unknown'), changed: 0, refEdges: 0, curEdges: 0, fill: 0 };
   if (ref.width !== cur.width || ref.height !== cur.height || !bounds(ref, rect)) return unknown;
   const refEdges = edgeDensity(ref, rect, cfg);
   if (refEdges < cfg.minEdgeDensity) return { ...unknown, refEdges };
   const curEdges = edgeDensity(cur, rect, cfg);
   const changed = changedShare(ref, cur, rect, cfg);
-  const edgeDrop = 1 - curEdges / refEdges;
+  const fill = fillShare(ref, cur, rect, cfg);
   /** @type {ZoneStatus} */
   let status = 'ok';
-  if (edgeDrop >= cfg.emptyEdgeDrop) status = 'maybe_empty';
+  if (fill <= cfg.emptyFill) status = 'maybe_empty';
+  else if (fill < cfg.lowFill) status = 'low';
   else if (changed >= cfg.changedRatio) status = 'changed';
-  return { status, changed, refEdges, curEdges, edgeDrop };
+  return { status, changed, refEdges, curEdges, fill };
 }
