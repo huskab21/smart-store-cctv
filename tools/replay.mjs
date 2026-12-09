@@ -17,7 +17,7 @@ import { MARK_WINDOW, scoreAlerts } from './score.mjs';
  * @typedef {{t: number, p: number[] | null, n?: number[], b?: Rect[], ps?: PoseRow[]}} FrameRow p/n: first person, ps: the others
  * @typedef {{t: number, side: string, type: string, place?: string, who?: number}} EventRow
  * @typedef {{t: number, shelf: Polygon | null, bag: Rect | null}} ZoneRow
- * @typedef {{version: number, zones: ZoneRow[], marks?: {t: number}[], events: EventRow[], frames: FrameRow[]}} Recording
+ * @typedef {{version: number, cfg?: {aspect?: unknown}, zones: ZoneRow[], marks?: {t: number}[], events: EventRow[], frames: FrameRow[]}} Recording
  */
 
 const MATCH_MS = 1000; // a replayed alert within this time of a recorded one counts as the same alert
@@ -165,7 +165,9 @@ function main() {
     fail(`Could not read ${file} as JSON.`);
   }
   const rec = validate(raw);
-  const cfg = { ...DEFAULTS, ...overrides };
+  // Older recordings have no aspect: replay them as square, like the demo did then.
+  const aspect = typeof rec.cfg?.aspect === 'number' && rec.cfg.aspect > 0 ? rec.cfg.aspect : DEFAULTS.aspect;
+  const cfg = { ...DEFAULTS, aspect, ...overrides };
   const { events, scoreAlertTimes } = replay(rec, cfg);
   if (!quiet) for (const e of events) process.stdout.write(`${clock(e.t)}  ${label(e)}\n`);
 

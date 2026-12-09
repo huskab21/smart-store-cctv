@@ -40,6 +40,7 @@ const status = createStatus(byId('status'), byId('detail'));
 const meter = createScoreMeter(byId('score'), ALERT_THRESHOLD);
 
 let zones = loadZones();
+let rules = DEFAULTS; // gets the video's aspect once it opens
 let tracks = createTracks();
 const shelfWatch = createShelfWatch(video);
 const recorder = createRecorder();
@@ -97,7 +98,7 @@ async function toggleRecording() {
     return;
   }
   const stream = video.srcObject instanceof MediaStream ? video.srcObject : video.captureStream();
-  recorder.start(stream, zones, DEFAULTS, performance.now());
+  recorder.start(stream, zones, rules, performance.now());
   recordBtn.textContent = 'Зогсоох';
   recordBtn.classList.add('is-active');
   markBtn.disabled = false;
@@ -131,7 +132,7 @@ function loop(vision) {
     if (now - bagsSeenAt > BAG_HOLD_MS) autoBags = [];
     const bags = zones.bag ? [zones.bag, ...autoBags] : autoBags;
 
-    const out = stepTracks(tracks, poses, zones.shelf, bags, now, DEFAULTS);
+    const out = stepTracks(tracks, poses, zones.shelf, bags, now, rules);
     tracks = out.tracks;
     const { people } = out;
     recorder.addFrame(now, poses, autoBags);
@@ -184,6 +185,7 @@ async function start(openSource, errorText) {
   }
   canvas.width = video.videoWidth;
   canvas.height = video.videoHeight;
+  rules = { ...DEFAULTS, aspect: video.videoWidth / video.videoHeight };
   stage.style.aspectRatio = `${video.videoWidth} / ${video.videoHeight}`;
   startBtn.hidden = true;
   fileInput.closest('label')?.setAttribute('hidden', '');

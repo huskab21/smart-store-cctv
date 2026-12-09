@@ -61,6 +61,10 @@ test('one-frame loss of the hand does not reset the pocket dwell', () => {
   assert.deepEqual(run([['shelf', 400], ['pocket', 250], ['none', 100], ['pocket', 250]]), ['picked', 'suspicious:pocket']);
 });
 
+test('moving between pocket and chest is one hiding move', () => {
+  assert.deepEqual(run([['shelf', 400], ['pocket', 250], ['chest', 250]]), ['picked', 'suspicious:chest']);
+});
+
 test('a long loss of the hand still resets the dwell', () => {
   assert.deepEqual(run([['shelf', 400], ['pocket', 250], ['none', 400], ['pocket', 250]]), ['picked']);
 });
@@ -119,6 +123,25 @@ test('side view keeps a usable chest box', () => {
   assert.ok(body);
   assert.ok(body.chest.x2 - body.chest.x1 >= 0.5 * 0.3 - 1e-9);
   assert.equal(classifyZone({ x: 0.55, y: 0.45 }, body, null, []), 'chest');
+});
+
+test('side view: the chest box reaches forward, the way the nose points', () => {
+  const lms = person();
+  for (const i of [LM.L_SHOULDER, LM.R_SHOULDER, LM.L_HIP, LM.R_HIP]) lms[i].x = 0.5;
+  lms[LM.NOSE] = { x: 0.56, y: 0.25, visibility: 1 }; // faces right
+  const body = bodyZones(lms);
+  assert.ok(body);
+  const front = { x: 0.5 + 0.075 + 0.05, y: 0.45 }; // past the ±0.075 box, within the 0.09 reach
+  assert.equal(classifyZone(front, body, null, []), 'chest');
+  assert.equal(classifyZone({ x: 1 - front.x, y: 0.45 }, body, null, []), 'none'); // not behind the back
+});
+
+test('zones keep their shape in pixels on a portrait video', () => {
+  const body = bodyZones(person(), { ...DEFAULTS, aspect: 0.5 });
+  assert.ok(body);
+  const [pocket] = body.pockets;
+  assert.ok(Math.abs(pocket.rx * 0.5 - pocket.ry) < 1e-9); // round on screen
+  assert.equal(classifyZone({ x: pocket.cx + pocket.rx * 0.9, y: pocket.cy }, body, null, []), 'pocket');
 });
 
 test('shelf outline: only the drawn shape counts, not its bounding box', () => {

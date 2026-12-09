@@ -9,6 +9,7 @@ export const LM = Object.freeze({
   R_WRIST: 16,
   L_INDEX: 19,
   R_INDEX: 20,
+  NOSE: 0,
   L_HIP: 23,
   R_HIP: 24,
 });
@@ -23,6 +24,8 @@ export const DEFAULTS = Object.freeze({
   pocketDrop: 0.12, // pocket centre below the hip, × torso height
   chestShrink: 0.2, // chest box is the torso box shrunk by this share on each side
   minChestWidth: 0.5, // × torso height; keeps the chest box usable in side views
+  sideReach: 0.3, // side view: chest box reaches this far (× torso) in front of the body, where a hoodie pocket is
+  aspect: 1, // video width / height: zones are sized in pixels, so a portrait or 16:9 video keeps their shape
   dropGraceMs: 200, // a hand lost for less than this keeps its zone (one-frame misses)
   cooldownMs: 1500, // after an alert, ignore idle events this long (no 'normal pocket' right after it)
 });
@@ -32,8 +35,8 @@ export const DEFAULTS = Object.freeze({
  * @typedef {{x:number, y:number}} Point
  * @typedef {{x1:number, y1:number, x2:number, y2:number}} Rect
  * @typedef {Point[]} Polygon shelf outline, 3+ corners in drawing order
- * @typedef {{cx:number, cy:number, r:number}} Circle
- * @typedef {{pockets: Circle[], chest: Rect}} BodyZones
+ * @typedef {{cx:number, cy:number, rx:number, ry:number}} Ellipse a circle in pixels, in image shares
+ * @typedef {{pockets: Ellipse[], chest: Rect}} BodyZones
  * @typedef {'shelf'|'pocket'|'chest'|'bag'|'none'} Zone
  * @typedef {'pocket'|'chest'|'bag'} HidePlace
  * @typedef {{phase:'idle'|'holding', zone:Zone, zoneSince:number, lastSeen:number, fired:boolean, holdingSince:number, leftShelf:boolean, cooldownUntil:number}} HandState
@@ -71,12 +74,14 @@ export function bodyZones(lms, cfg = DEFAULTS) {
   const v = cfg.minVisibility;
   if (!isVisible(ls, v) || !isVisible(rs, v) || !isVisible(lh, v) || !isVisible(rh, v)) return null;
 
-  const torso = Math.hypot((ls.x + rs.x) / 2 - (lh.x + rh.x) / 2, (ls.y + rs.y) / 2 - (lh.y + rh.y) / 2);
+  const a = cfg.aspect;
+  // Torso length in image heights; a length L is L in y and L / aspect in x.
+  const torso = Math.hypot(((ls.x + rs.x) / 2 - (lh.x + rh.x) / 2) * a, (ls.y + rs.y) / 2 - (lh.y + rh.y) / 2);
   if (torso < 0.02) return null;
 
   const r = cfg.pocketRadius * torso;
   const drop = cfg.pocketDrop * torso;
-  const pockets = [lh, rh].map((h) => ({ cx: h.x, cy: h.y + drop, r }));
+  const pockets = [lh, rh].map((h) => ({ cx: h.x, cy: h.y + drop, rx: r / a, ry: r }));
 
   const x1 = Math.min(ls.x, rs.x, lh.x, rh.x);
   const x2 = Math.max(ls.x, rs.x, lh.x, rh.x);
@@ -86,9 +91,16 @@ export function bodyZones(lms, cfg = DEFAULTS) {
   const sy = (y2 - y1) * cfg.chestShrink;
   const chest = { x1: x1 + sx, y1: y1 + sy, x2: x2 - sx, y2: y2 - sy };
   // Side view: shoulders and hips line up, so the box collapses. Widen it around its centre.
-  const minHalf = (cfg.minChestWidth * torso) / 2;
+  const minHalf = (cfg.minChestWidth * torso) / 2 / a;
   const mid = (chest.x1 + chest.x2) / 2;
-  if (chest.x2 - chest.x1 < 2 * minHalf) Object.assign(chest, { x1: mid - minHalf, x2: mid + minHalf });
+  if (chest.x2 - chest.x1 >= 2 * minHalf) return { pockets, chest };
+  Object.assign(chest, { x1: mid - minHalf, x2: mid + minHalf });
+  // The nose shows which way a side-on person faces; items go into a hoodie pocket in front of the body line.
+  const nose = lms[LM.NOSE];
+  if (!isVisible(nose, v)) return { pockets, chest };
+  const reach = (cfg.sideReach * torso) / a;
+  if (nose.x > mid) chest.x2 += reach;
+  else chest.x1 -= reach;
   return { pockets, chest };
 }
 
@@ -134,9 +146,9 @@ export function toShelf(v) {
   return [{ x: x1, y: y1 }, { x: x2, y: y1 }, { x: x2, y: y2 }, { x: x1, y: y2 }];
 }
 
-/** @param {Point} p @param {Circle} c */
-export function inCircle(p, c) {
-  return Math.hypot(p.x - c.cx, p.y - c.cy) <= c.r;
+/** @param {Point} p @param {Ellipse} e */
+export function inEllipse(p, e) {
+  return ((p.x - e.cx) / e.rx) ** 2 + ((p.y - e.cy) / e.ry) ** 2 <= 1;
 }
 
 /**
@@ -151,10 +163,13 @@ export function classifyZone(hand, body, shelf, bags, isHolding = false) {
   const inShelf = shelf !== null && inPolygon(hand, shelf);
   if (inShelf && !isHolding) return 'shelf';
   if (bags.some((b) => inRect(hand, b))) return 'bag';
-  if (body?.pockets.some((c) => inCircle(hand, c))) return 'pocket';
+  if (body?.pockets.some((e) => inEllipse(hand, e))) return 'pocket';
   if (body && inRect(hand, body.chest)) return 'chest';
   return inShelf ? 'shelf' : 'none';
 }
+
+/** @param {Zone} z @returns {z is HidePlace} */
+const isHidePlace = (z) => z === 'pocket' || z === 'chest' || z === 'bag';
 
 /** @param {number} now @returns {HandState} */
 export function createHandState(now = 0) {
@@ -175,11 +190,13 @@ export function stepHand(prev, rawZone, now, cfg = DEFAULTS) {
   if (isBlip) return { state: s, event: null }; // keep the zone, but never fire on a guessed frame
   const zone = rawZone;
   s.lastSeen = now;
-  if (zone !== s.zone) {
-    s.zone = zone;
+  // Moving between hiding places (pocket <-> chest <-> bag) is one hiding move: keep the dwell running.
+  const isSameMove = isHidePlace(zone) && isHidePlace(s.zone);
+  if (zone !== s.zone && !isSameMove) {
     s.zoneSince = now;
     s.fired = false;
   }
+  s.zone = zone;
   const dwell = now - s.zoneSince;
 
   if (s.phase === 'idle') {
@@ -199,7 +216,7 @@ export function stepHand(prev, rawZone, now, cfg = DEFAULTS) {
   if (zone === 'shelf' && s.leftShelf && dwell >= cfg.shelfDwellMs) {
     return { state: { ...s, fired: true, phase: 'idle' }, event: { type: 'put_back' } };
   }
-  if ((zone === 'pocket' || zone === 'chest' || zone === 'bag') && dwell >= cfg.concealDwellMs) {
+  if (isHidePlace(zone) && dwell >= cfg.concealDwellMs) {
     return { state: { ...s, fired: true, phase: 'idle', cooldownUntil: now + cfg.cooldownMs }, event: { type: 'suspicious', place: zone } };
   }
   if (zone !== 'shelf' && now - s.holdingSince > cfg.holdTimeoutMs) {
