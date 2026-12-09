@@ -10,7 +10,7 @@ decisions live here and in PRs. Update this file in the PR that changes a decisi
 
 - `landing/demo/`: browser demo, MediaPipe pose + rules (shelf → pocket / chest / bag = suspicious).
   The «Видео файл» button runs a saved clip through the same rules; «Бичих» saves pose JSON for `tools/replay.mjs`.
-- `services/vision/`: Python service for the shop's cash-register PC. RF-DETR Nano on OpenVINO (no torch at runtime),
+- `services/vision/`: Python service for an old laptop or mini PC next to the shop's DVR (most shops have no PC), reading RTSP from the DVR. RF-DETR Nano on OpenVINO (no torch at runtime),
   ByteTrack, shelf `PolygonZone`, optional face watchlist (`faces.py`, `--watchlist`).
 - `tools/`: `replay.mjs` (replay a demo recording), `score.mjs` (alerts vs marks).
 
