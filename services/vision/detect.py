@@ -9,6 +9,7 @@ import json
 import os
 import sys
 import time
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import cv2
@@ -36,9 +37,11 @@ def overlaps(box: np.ndarray, area: tuple[float, float, float, float]) -> bool:
     return box[0] < area[2] and box[2] > area[0] and box[1] < area[3] and box[3] > area[1]
 
 
-def emit(event: dict) -> None:
-    """One JSON line per event; "at" is wall time so a log line can be found on the DVR."""
-    print(json.dumps({"at": time.strftime("%Y-%m-%d %H:%M:%S"), **event}), flush=True)
+def emit(event: dict, clip_start: datetime | None = None) -> str:
+    """One JSON line per event; "at" is the DVR's time (clip start + t for a cloud clip, else wall time). Returns "at"."""
+    at = (clip_start + timedelta(seconds=event["t"])).strftime("%Y-%m-%d %H:%M:%S") if clip_start else time.strftime("%Y-%m-%d %H:%M:%S")
+    print(json.dumps({"at": at, **event}), flush=True)
+    return at
 
 
 def lower_priority() -> None:
@@ -73,6 +76,7 @@ def main() -> int:
     ap.add_argument("--rate", type=float, default=5, help="frames analysed per second; the rest are skipped")
     ap.add_argument("--show", action="store_true", help="open a window with boxes and the zone")
     ap.add_argument("--watchlist", type=Path, help="folder of face photos (<name>.jpg) to recognise")
+    ap.add_argument("--clip-start", type=datetime.fromisoformat, help="DVR time of the clip's first frame, e.g. 2026-12-09T14:03:05 (cloud clips)")
     ap.add_argument("--face-match", type=float, default=0.363, help="min face similarity 0..1 (SFace authors' value) for a watchlist hit")
     args = ap.parse_args()
     if not args.model.exists():
@@ -129,10 +133,10 @@ def main() -> int:
         t = round(index / fps, 2)
         for track in sorted(int(t_id) for t_id, hit in zip(detections.tracker_id, in_zone) if hit):
             if track not in last_inside:
-                emit({"t": t, "track": track, "event": "enter"})
+                emit({"t": t, "track": track, "event": "enter"}, args.clip_start)
             last_inside[track] = index
         for track in [k for k, seen in last_inside.items() if index - seen > leave_after]:
-            emit({"t": t, "track": track, "event": "leave"})
+            emit({"t": t, "track": track, "event": "leave"}, args.clip_start)
             del last_inside[track]
 
         # Pose only for people at the shelf or still holding an item: the pose model is the costly part.
@@ -144,9 +148,9 @@ def main() -> int:
             hands, events = step_person(hands, poses.find(frame, box), shelf, t * 1000, rules)
             people[track] = (hands, t)
             for side, event in events:
-                emit({"t": t, "track": track, "event": event, "hand": side})
+                at = emit({"t": t, "track": track, "event": event, "hand": side}, args.clip_start)
                 if event.startswith("suspicious:"):
-                    notify(f"Сэжигтэй: бараагаа {PLACE_TEXT[event.split(':')[1]]} хийлээ (#{track})")
+                    notify(f"{at} Сэжигтэй: бараагаа {PLACE_TEXT[event.split(':')[1]]} хийлээ (#{track})")
         people = {k: v for k, v in people.items() if t - v[1] <= FORGET_S}
 
         if faces:
@@ -160,8 +164,8 @@ def main() -> int:
                 hit = faces.match(frame[y1 : y1 + max((y2 - y1) // 2, 1), x1:x2]) if x2 > x1 and y2 > y1 else None  # top half holds the face
                 if hit:
                     face_tried[track] = -1
-                    emit({"t": t, "track": track, "event": "watchlist", "name": hit[0], "score": round(hit[1], 2)})
-                    notify(f"Сэжигтэй этгээд: {hit[0]} ({hit[1]:.0%} төстэй)")
+                    at = emit({"t": t, "track": track, "event": "watchlist", "name": hit[0], "score": round(hit[1], 2)}, args.clip_start)
+                    notify(f"{at} Сэжигтэй этгээд: {hit[0]} ({hit[1]:.0%} төстэй)")
 
         if args.show:
             view = sv.draw_polygon(frame.copy(), polygon, sv.Color.RED)
