@@ -55,7 +55,8 @@ Prints people per frame, track ids, ms per frame and tracks with a usable face. 
 - Face watchlist: OpenCV's built-in YuNet (detect, MIT) + SFace (recognise, Apache-2.0) from opencv_zoo, replacing OMZ
   retail-0004/0095. Skip insightface (non-commercial weights). Face score 0.8: YuNet scores angled faces lower; on
   the sample clips every face >= 0.8 was real (same 5/1/1 face tracks as the old 0.9 OMZ). `--face-match 0.363`
-  is the SFace authors' value, still untuned on shop footage.
+  is the SFace authors' value, still untuned on shop footage. Quality gate: sharpness >= 40 and
+  frontal >= 0.1 (drops motion blur and side profiles; face tracks on the sample clips 5/1/1 -> 3/0/1).
 - Results on 2 internet store clips (Mac M2, 2 threads): RF-DETR ~190 ms/frame, so 5 frames/s barely fits; a
   weaker register PC needs `--rate 2-3`. ByteTrack switched ids often (37 ids for ~15-20 people). Overhead cameras
   give usable faces only near the camera; recognition needs an entrance camera at face height.

@@ -15,6 +15,10 @@ ZOO_URL = "https://github.com/opencv/opencv_zoo/raw/main/models/"
 FACE_DETECTOR = "face_detection_yunet_2023mar.onnx"  # rows: x, y, w, h, 5 landmarks (x, y), score
 FACE_EMBEDDER = "face_recognition_sface_2021dec.onnx"  # 128 numbers per aligned 112x112 face
 MIN_FACE_PX = 40  # smaller faces carry too little detail to match; skip them rather than guess
+# Quality gate (2026-12-08, 16 faces from the sample clips): below 40 sharpness every face was motion-blurred,
+# below 0.1 frontal it was a side profile. Both match badly, so skip them and try the next second.
+MIN_SHARPNESS = 40  # Laplacian variance of the face at 112x112
+MIN_FRONTAL = 0.1  # nose-to-eye distances, short / long: 1 facing the camera, 0 side profile
 IMAGE_TYPES = {".jpg", ".jpeg", ".png"}
 
 
@@ -45,7 +49,22 @@ def find_face(detector, image: np.ndarray, conf: float = 0.8) -> np.ndarray | No
     if not len(rows):
         return None
     row = rows[np.argmax(rows[:, 2] * rows[:, 3])]
-    return row if min(row[2], row[3]) >= MIN_FACE_PX else None
+    if min(row[2], row[3]) < MIN_FACE_PX or frontal(row) < MIN_FRONTAL:
+        return None
+    x, y, w, h = np.maximum(row[:4], 0).astype(int)
+    return row if sharpness(image[y : y + h, x : x + w]) >= MIN_SHARPNESS else None
+
+
+def frontal(row: np.ndarray) -> float:
+    to_eye1, to_eye2 = abs(row[8] - row[4]), abs(row[6] - row[8])  # nose x minus each eye x
+    return float(min(to_eye1, to_eye2) / max(to_eye1, to_eye2, 1e-6))
+
+
+def sharpness(face: np.ndarray) -> float:
+    if face.size == 0:
+        return 0.0
+    gray = cv2.cvtColor(cv2.resize(face, (112, 112)), cv2.COLOR_BGR2GRAY)
+    return float(cv2.Laplacian(gray, cv2.CV_64F).var())
 
 
 def embed(embedder, image: np.ndarray, face: np.ndarray) -> np.ndarray:
