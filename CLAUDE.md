@@ -59,6 +59,11 @@ Prints people per frame, track ids, ms per frame and tracks with a usable face. 
 
 ## Decisions and results so far
 
+- Deployment (2026-12-09): pilot on a mini PC (or the shop's POS PC) next to the DVR, running `services/vision`
+  on RTSP over the shop LAN; footage stays in the shop, alerts go to Telegram. One box covers 1-2 cameras
+  (`detect.py` reads one stream, RF-DETR ~190 ms/frame). Considered and set aside: cloud via ISUP 5.0 (needs an
+  ISUP-capable DVR, footage leaves the shop; worker/dashboard in PR #42 kept for later) and a spare Android phone
+  (full Kotlin app, Media3 RTSP is H.264 only, OEMs kill background apps, battery risk on 24/7 charge).
 - Runtime has no torch and only Apache/MIT/BSD libraries (`ultralytics` is AGPL, removed). RF-DETR runs at f32:
   f16 found 6 of 18 people. INT8 found 0 people on an Apple CPU.
 - Face watchlist: OpenCV's built-in YuNet (detect, MIT) + SFace (recognise, Apache-2.0) from opencv_zoo, replacing OMZ
