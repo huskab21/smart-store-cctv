@@ -19,4 +19,5 @@ Rules:
 |---|---|---|---|
 | Frigate | NVR, detection, zones | MIT | https://github.com/blakeblackshear/frigate |
 | MediaPipe Tasks Vision 0.10.14 | Phone demo (`landing/demo/`, served at /demo): pose + object detection in the browser | Apache-2.0 | https://github.com/google-ai-edge/mediapipe |
-| Pose Landmarker lite, EfficientDet-Lite0 models | Phone demo: body points, bag boxes | Apache-2.0 | https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker |
+| MediaPipe (Python) | `services/vision`: pose on each person at the shelf for the theft rules | Apache-2.0 | https://github.com/google-ai-edge/mediapipe |
+| Pose Landmarker lite, EfficientDet-Lite0 models | Phone demo and `services/vision/poses.py`: body points, bag boxes | Apache-2.0 | https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker |
