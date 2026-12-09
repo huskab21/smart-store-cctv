@@ -20,10 +20,20 @@ from trackers import ByteTrackTracker
 from alerts import notify
 from detector import MotionGate, detect_people, load_detector
 from faces import FaceWatch
+from poses import PoseFinder
+from rules import Rules, step_person
 
 DEFAULT_MODEL = Path(__file__).parent / "models" / "rfdetr-nano.xml"
 # DVRs over UDP drop packets and the frames smear; TCP is slower to start but clean.
 os.environ.setdefault("OPENCV_FFMPEG_CAPTURE_OPTIONS", "rtsp_transport;tcp")
+
+
+PLACE_TEXT = {"pocket": "халаасандаа", "chest": "хувцасныхаа дотор", "bag": "цүнхэндээ"}
+FORGET_S = 10  # a track unseen this long loses its hand state
+
+
+def overlaps(box: np.ndarray, area: tuple[float, float, float, float]) -> bool:
+    return box[0] < area[2] and box[2] > area[0] and box[1] < area[3] and box[3] > area[1]
 
 
 def emit(event: dict) -> None:
@@ -101,6 +111,13 @@ def main() -> int:
     last_inside: dict = {}  # track id -> last frame index it was inside
     face_tried: dict = {}  # track id -> last frame index its face was checked; -1 once matched
     index = 0
+    poses = PoseFinder()
+    height, width = frame.shape[:2]
+    shelf = [(x / width, y / height) for x, y in polygon.tolist()]
+    shelf_box = (*polygon.min(axis=0), *polygon.max(axis=0))
+    # At 5 frames/s one missed pose is 200 ms: the grace must cover at least one frame gap.
+    rules = Rules(aspect=width / height, drop_grace_ms=max(200, 1500 / args.rate))
+    people: dict = {}  # track id -> (hands, last seen s)
 
     # The loop ends when the stream drops; windows/run.bat restarts the script, which reconnects.
     while ok:
@@ -117,6 +134,20 @@ def main() -> int:
         for track in [k for k, seen in last_inside.items() if index - seen > leave_after]:
             emit({"t": t, "track": track, "event": "leave"})
             del last_inside[track]
+
+        # Pose only for people at the shelf or still holding an item: the pose model is the costly part.
+        for track, box in zip(detections.tracker_id, detections.xyxy):
+            track = int(track)
+            hands = people.get(track, ({}, t))[0]
+            if not overlaps(box, shelf_box) and all(h.phase != "holding" for h in hands.values()):
+                continue
+            hands, events = step_person(hands, poses.find(frame, box), shelf, t * 1000, rules)
+            people[track] = (hands, t)
+            for side, event in events:
+                emit({"t": t, "track": track, "event": event, "hand": side})
+                if event.startswith("suspicious:"):
+                    notify(f"Сэжигтэй: бараагаа {PLACE_TEXT[event.split(':')[1]]} хийлээ (#{track})")
+        people = {k: v for k, v in people.items() if t - v[1] <= FORGET_S}
 
         if faces:
             for track, box in zip(detections.tracker_id, detections.xyxy.astype(int)):
