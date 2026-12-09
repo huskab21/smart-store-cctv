@@ -37,3 +37,30 @@ Checked and **not usable as-is**:
 ## Recommendation
 
 _To be written by the end of Week 1._
+
+## Checked 2026-12-09: detection, action, labelling and local-VLM repos
+
+Target: an old Windows laptop or mini PC next to the DVR (most shops have no PC), CPU only, no torch at runtime.
+Licences come from a first-pass check of each LICENSE / model card: reopen the file before shipping anything. CPU speeds are estimates, not measured.
+
+| Repo | Licence (code / weights) | Verdict | When |
+|---|---|---|---|
+| [llama.cpp](https://github.com/ggml-org/llama.cpp) + a small VLM | MIT / see right | Local second check of an alert snapshot ("is the item going into a pocket or bag?"), so footage never leaves the shop. Weights: SmolVLM2 (Apache-2.0), Qwen3-VL-2B/4B (Apache-2.0), Moondream2 (Apache-2.0). **Not** Qwen2.5-VL-3B (Qwen Research = non-commercial), Gemma 3 (own terms). ~5-15 s per image on a weak CPU: fine for a few alerts a day. | After the Python service raises theft alerts (today only the browser demo does) |
+| [ollama](https://github.com/ollama/ollama) | MIT | Same as llama.cpp, easier install; each model keeps its own licence | Same |
+| [norfair](https://github.com/tryolabs/norfair) | BSD-3 | Tracker with appearance re-id: may cut the id switches ByteTrack has (37 ids for ~15-20 people). Pure NumPy. | Try with `measure.py` on the DVR clip |
+| [D-FINE](https://github.com/Peterande/D-FINE) | Apache-2.0 / COCO weights Apache-2.0 | RF-DETR alternative, ONNX/OpenVINO export. Only the COCO weights: `*_obj365` / `*_obj2coco` are Objects365 (non-commercial). | Benchmark only if RF-DETR is too slow on the shop CPU |
+| [DEIM](https://github.com/Intellindust-AI-Lab/DEIM) | Apache-2.0 (DEIMv2: ask the authors for commercial) | Faster training for D-FINE. Training only. | If we fine-tune a detector |
+| [RT-DETR](https://github.com/lyuwenyu/RT-DETR) | Apache-2.0 | Original repo, heavier than RF-DETR Nano on CPU. Avoid `*_objects365` weights. | Not needed |
+| [mmaction2](https://github.com/open-mmlab/mmaction2) | Apache-2.0 / **NTU-trained ST-GCN, PoseC3D weights non-commercial** | Use the code only, train on our own pose clips. Last release 2023 (maintenance mode). Export via MMDeploy to ONNX. | Phase 3, after 50-100 clips per action |
+| [pytorchvideo](https://github.com/facebookresearch/pytorchvideo) | Apache-2.0 | Dormant since 2023, ONNX export fragile, too heavy for CPU. | Skip |
+| [anomalib](https://github.com/open-edge-platform/anomalib) | Apache-2.0 | Mostly image anomaly; the video model (AiVad) chains several models, too heavy. Not a theft classifier. | Skip |
+| [GroundingDINO](https://github.com/IDEA-Research/GroundingDINO) | Apache-2.0 / **weights trained on Objects365** | Auto-labelling ("bag", "bottle") on the team Mac only, never shipped. Commercial use of its output is unclear. | Prefer Florence-2 |
+| [Florence-2](https://huggingface.co/microsoft/Florence-2-large) | MIT / MIT | Auto-labelling boxes and captions on the team Mac (`base` 0.23B is much faster). Runs locally, so clips stay with us. | When we label shelf / bag boxes |
+| [open_clip](https://github.com/mlfoundations/open_clip) | MIT / per checkpoint | Product matching for the shelf page. Only SigLIP / SigLIP2 (Apache-2.0) or LAION / DataComp (MIT); not OpenAI, MetaCLIP, Apple DFN. | Shelf phase |
+| [scenic](https://github.com/google-research/scenic) | Apache-2.0 | JAX research code, hard to export. | Skip |
+| [Label Studio](https://github.com/HumanSignal/label-studio) | Apache-2.0 (Community) | Run locally to mark clip events instead of typing `data/labels.csv`. Never the cloud version: footage stays local. | When staged recordings start |
+| [datumaro](https://github.com/open-edge-platform/datumaro) | MIT | Dataset format conversion. | Only if we fine-tune a detector |
+| [PyAV](https://github.com/PyAV-Org/PyAV) | BSD-3 (pip wheels bundle FFmpeg; check its build flags before shipping) | Not needed now: OpenCV already reads RTSP and can write alert clips. | If clip cutting without re-encoding is needed |
+
+Open question: CLAUDE.md plans RF-DETR fine-tuning on Colab. With real shop footage that is an outside service, which
+our rule forbids: staged clips only, or train on a machine we control.
