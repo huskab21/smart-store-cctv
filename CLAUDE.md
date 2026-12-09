@@ -8,6 +8,10 @@ decisions live here and in PRs. Update this file in the PR that changes a decisi
 
 ## Layout
 
+- `landing/`: the marketing page, a Next.js (TSX) app in `landing/app/` (`cd landing && npm install && npm run dev`).
+  `landing/demo/` and `landing/shelf/` stay plain HTML; `scripts/sync-demos.mjs` copies them into `landing/public/`
+  on `npm run dev` / `npm run build` so they are still served at `/demo/` and `/shelf/`. Vercel: Root Directory
+  `landing`, framework Next.js (`landing/vercel.json`).
 - `landing/demo/`: browser demo, MediaPipe pose + rules (shelf → pocket / chest / bag = suspicious).
   The «Видео файл» button runs a saved clip through the same rules; «Бичих» saves pose JSON for `tools/replay.mjs`.
 - `services/vision/`: Python service for the shop's cash-register PC. RF-DETR Nano on OpenVINO (no torch at runtime),
@@ -18,6 +22,7 @@ decisions live here and in PRs. Update this file in the PR that changes a decisi
 
 ```bash
 node --test landing/demo/*.test.js landing/shelf/*.test.js tools/*.test.mjs
+(cd landing && npm run lint && npm run build)
 cd services/vision && .venv/bin/python -m unittest test_faces test_detect
 ```
 
