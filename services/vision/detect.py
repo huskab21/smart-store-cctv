@@ -6,7 +6,9 @@ file and prints one JSON line each time a tracked person enters or leaves the sh
 
 import argparse
 import json
+import os
 import sys
+import time
 from pathlib import Path
 
 import cv2
@@ -20,6 +22,13 @@ from detector import MotionGate, detect_people, load_detector
 from faces import FaceWatch
 
 DEFAULT_MODEL = Path(__file__).parent / "models" / "rfdetr-nano.xml"
+# DVRs over UDP drop packets and the frames smear; TCP is slower to start but clean.
+os.environ.setdefault("OPENCV_FFMPEG_CAPTURE_OPTIONS", "rtsp_transport;tcp")
+
+
+def emit(event: dict) -> None:
+    """One JSON line per event; "at" is wall time so a log line can be found on the DVR."""
+    print(json.dumps({"at": time.strftime("%Y-%m-%d %H:%M:%S"), **event}), flush=True)
 
 
 def lower_priority() -> None:
@@ -45,7 +54,7 @@ def parse_zone(text: str, width: int, height: int) -> np.ndarray:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("source", help="rtsp://... URL or a video file path")
-    ap.add_argument("--zone", required=True, help='shelf outline, e.g. \'[{"x":0.2,"y":0.3},...]\'')
+    ap.add_argument("--zone", required=True, help='shelf outline as JSON or a .json file from pick_zone.py, e.g. \'[{"x":0.2,"y":0.3},...]\'')
     ap.add_argument("--model", type=Path, default=DEFAULT_MODEL, help="OpenVINO IR from export_model.py")
     ap.add_argument("--device", default="CPU", help="OpenVINO device: CPU, GPU (Intel iGPU) or AUTO")
     ap.add_argument("--threads", type=int, default=2, help="CPU threads for the model")
@@ -72,12 +81,13 @@ def main() -> int:
         print(f"cannot read video from {args.source}", file=sys.stderr)
         return 1
     try:
-        polygon = parse_zone(args.zone, frame.shape[1], frame.shape[0])
-    except (ValueError, KeyError, TypeError) as err:
+        zone_text = Path(args.zone).read_text(encoding="utf-8") if args.zone.endswith(".json") else args.zone
+        polygon = parse_zone(zone_text, frame.shape[1], frame.shape[0])
+    except (OSError, ValueError, KeyError, TypeError) as err:
         print(f"bad --zone: {err}", file=sys.stderr)
         return 1
 
-    # shortcut: frame index / fps is the clock (RTSP with no fps falls back to 25); use wall time for live alerts.
+    # Frame index / fps is the clip clock (RTSP with no fps falls back to 25); emit() adds wall time for live runs.
     fps = cap.get(cv2.CAP_PROP_FPS) or 25
     model = load_detector(args.model, args.device, args.threads)
     motion = MotionGate()
@@ -92,7 +102,7 @@ def main() -> int:
     face_tried: dict = {}  # track id -> last frame index its face was checked; -1 once matched
     index = 0
 
-    # shortcut: no RTSP reconnect, the loop ends when the stream drops; add a retry before running unattended.
+    # The loop ends when the stream drops; windows/run.bat restarts the script, which reconnects.
     while ok:
         # Empty, still shop: skip the model. While anyone is tracked keep running it, a still shopper must not vanish.
         if motion.moved(frame) or len(detections):
@@ -102,10 +112,10 @@ def main() -> int:
         t = round(index / fps, 2)
         for track in sorted(int(t_id) for t_id, hit in zip(detections.tracker_id, in_zone) if hit):
             if track not in last_inside:
-                print(json.dumps({"t": t, "track": track, "event": "enter"}), flush=True)
+                emit({"t": t, "track": track, "event": "enter"})
             last_inside[track] = index
         for track in [k for k, seen in last_inside.items() if index - seen > leave_after]:
-            print(json.dumps({"t": t, "track": track, "event": "leave"}), flush=True)
+            emit({"t": t, "track": track, "event": "leave"})
             del last_inside[track]
 
         if faces:
@@ -119,7 +129,7 @@ def main() -> int:
                 hit = faces.match(frame[y1 : y1 + max((y2 - y1) // 2, 1), x1:x2]) if x2 > x1 and y2 > y1 else None  # top half holds the face
                 if hit:
                     face_tried[track] = -1
-                    print(json.dumps({"t": t, "track": track, "event": "watchlist", "name": hit[0], "score": round(hit[1], 2)}), flush=True)
+                    emit({"t": t, "track": track, "event": "watchlist", "name": hit[0], "score": round(hit[1], 2)})
                     notify(f"Сэжигтэй этгээд: {hit[0]} ({hit[1]:.0%} төстэй)")
 
         if args.show:

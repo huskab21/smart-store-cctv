@@ -1,8 +1,10 @@
+import json
 import unittest
 
 import numpy as np
 
 from detect import parse_zone
+from pick_zone import to_zone
 from detector import PERSON_COLUMN, MotionGate, detect_people
 
 
@@ -15,6 +17,13 @@ class ParseZoneTest(unittest.TestCase):
         for text in ('[{"x":0,"y":0},{"x":1,"y":1}]', '[{"x":2,"y":0},{"x":1,"y":0},{"x":0,"y":1}]', '{"x":0}'):
             with self.assertRaises((ValueError, KeyError, TypeError)):
                 parse_zone(text, 640, 480)
+
+
+class PickZoneTest(unittest.TestCase):
+    def test_saved_zone_reads_back_as_the_same_pixels(self):
+        corners = [(64, 48), (600, 50), (320, 430)]
+        text = json.dumps(to_zone(corners, 640, 480))
+        self.assertEqual(parse_zone(text, 640, 480).tolist(), [list(c) for c in corners])
 
 
 class DetectPeopleTest(unittest.TestCase):

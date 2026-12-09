@@ -43,3 +43,8 @@ services/vision/models/
 
 # Face photos of watchlisted people: biometric data, never commit
 services/vision/watchlist/
+
+# Shop laptop config (DVR login in the URL) and logs
+services/vision/camera.txt
+services/vision/zone.json
+services/vision/logs/
