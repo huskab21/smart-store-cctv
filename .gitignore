@@ -47,4 +47,6 @@ services/vision/watchlist/
 # Shop laptop config (DVR login in the URL) and logs
 services/vision/camera.txt
 services/vision/zone.json
+services/vision/telegram.txt
+services/vision/rate.txt
 services/vision/logs/
