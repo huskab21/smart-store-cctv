@@ -158,6 +158,35 @@ export function createStatus(badge, detail) {
 }
 
 /**
+ * Two big counters for what happens to a picked item: kept in view (normal) or hidden (suspicious).
+ * @param {HTMLElement} root element holding [data-count="visible|hidden|returned|picked"] children
+ */
+export function createOutcomePanel(root) {
+  /** @param {string} key @returns {HTMLElement} */
+  const cell = (key) => {
+    const el = /** @type {HTMLElement | null} */ (root.querySelector(`[data-count="${key}"]`));
+    if (!el) throw new Error(`missing [data-count="${key}"]`);
+    return el;
+  };
+  const cells = { picked: cell('picked'), visible: cell('visible'), hidden: cell('hidden'), returned: cell('returned') };
+  return {
+    /** @param {import('./outcomes.js').Tally} tally @param {boolean} [bump] pulse the card that just changed @param {string} [changed] */
+    update(tally, bump = false, changed = '') {
+      for (const [key, el] of Object.entries(cells)) {
+        const next = String(tally[/** @type {keyof typeof tally} */ (key)]);
+        if (el.textContent === next) continue;
+        el.textContent = next;
+        if (bump && key === changed) {
+          el.closest('.outcome')?.classList.remove('is-new');
+          void /** @type {HTMLElement} */ (el.closest('.outcome'))?.offsetWidth; // restart the CSS animation
+          el.closest('.outcome')?.classList.add('is-new');
+        }
+      }
+    },
+  };
+}
+
+/**
  * @param {HTMLUListElement} list @param {string} text @param {boolean} isBad @param {string | null} snapshotUrl
  */
 export function addLog(list, text, isBad, snapshotUrl) {

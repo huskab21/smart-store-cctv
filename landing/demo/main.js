@@ -1,7 +1,10 @@
-// Phone-camera demo: pick from shelf -> hand to pocket / chest / bag => SUSPICIOUS.
+// Phone-camera demo: pick from shelf, then ONE of two outcomes:
+//   item stays in view (hand / basket)            => NORMAL
+//   item goes into pocket / under clothes / bag   => SUSPICIOUS
 import { DEFAULTS } from './rules.js';
 import { createTracks, isAnyHolding, stepTracks } from './tracks.js';
-import { addLog, createStatus, createZoneDrawer, loadZones, saveZones, snapshot } from './ui.js';
+import { addLog, createOutcomePanel, createStatus, createZoneDrawer, loadZones, saveZones, snapshot } from './ui.js';
+import { addEvent, createTally, outcomeOf } from './outcomes.js';
 import { drawScene } from './draw.js';
 import { eventText } from './messages.js';
 import { createShelfWatch } from './shelf-watch.js';
@@ -37,6 +40,8 @@ const markBtn = /** @type {HTMLButtonElement} */ (byId('mark'));
 const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
 const status = createStatus(byId('status'), byId('detail'));
 const meter = createScoreMeter(byId('score'), ALERT_THRESHOLD);
+const outcomePanel = createOutcomePanel(byId('outcomes'));
+let tally = createTally();
 
 let zones = loadZones();
 let tracks = createTracks();
@@ -80,6 +85,8 @@ function report(side, event, now, who, tag) {
   else status.normal(text, now);
   addLog(log, text, isSuspicious, isSuspicious ? snapshot(video, canvas) : null);
   recorder.addEvent(now, side, event, who);
+  tally = addEvent(tally, event);
+  outcomePanel.update(tally, true, event.type === 'picked' ? 'picked' : (outcomeOf(event) ?? ''));
 }
 
 async function toggleRecording() {
@@ -200,7 +207,11 @@ shelfBtn.addEventListener('click', () => {
   else if (!drawer.finish()) setDrawing(null);
 });
 bagBtn.addEventListener('click', () => setDrawing(drawer.getMode() === 'bag' ? null : 'bag'));
-clearBtn.addEventListener('click', () => setZones({ shelf: null, bag: null }));
+clearBtn.addEventListener('click', () => {
+  setZones({ shelf: null, bag: null });
+  tally = createTally();
+  outcomePanel.update(tally);
+});
 recordBtn.addEventListener('click', () => void toggleRecording().catch(() => showError('Бичлэгийг хадгалж чадсангүй. Дахин оролдоно уу.')));
 markBtn.addEventListener('click', () => addLog(log, `Тэмдэг #${recorder.addMark(performance.now())}`, false, null));
 window.addEventListener('beforeunload', (e) => {

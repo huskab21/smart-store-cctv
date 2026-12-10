@@ -193,3 +193,74 @@ h2 {
 .score--bad {
   background: var(--bad);
 }
+
+.outcomes {
+  margin: 12px 0;
+}
+
+.outcomes h2 {
+  margin: 0 0 8px;
+}
+
+.outcomes__grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.outcome {
+  display: flex;
+  flex-direction: column;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--panel);
+  border-left: 6px solid #374151;
+}
+
+.outcome b {
+  font-size: 2.2rem;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.outcome span {
+  font-weight: 700;
+  margin-top: 4px;
+}
+
+.outcome small {
+  color: var(--muted);
+}
+
+.outcome--ok {
+  border-left-color: var(--ok);
+}
+
+.outcome--ok b {
+  color: #4ade80;
+}
+
+.outcome--bad {
+  border-left-color: var(--bad);
+}
+
+.outcome--bad b {
+  color: #f87171;
+}
+
+.outcome.is-new {
+  animation: outcome-pop 0.6s ease-out;
+}
+
+@keyframes outcome-pop {
+  from {
+    transform: scale(1.06);
+    background: #2a2f3a;
+  }
+}
+
+.outcomes__sub {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}

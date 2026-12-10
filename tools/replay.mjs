@@ -7,6 +7,7 @@ import { DEFAULTS, toShelf } from '../landing/demo/rules.js';
 import { unpackLandmarks } from '../landing/demo/pipeline.js';
 import { NOSE } from '../landing/demo/head-turn.js';
 import { createTracks, stepTracks } from '../landing/demo/tracks.js';
+import { tallyEvents } from '../landing/demo/outcomes.js';
 import { MARK_WINDOW, scoreAlerts } from './score.mjs';
 
 /**
@@ -81,6 +82,12 @@ const clock = (ms) => `${String(Math.floor(ms / 60000)).padStart(2, '0')}:${Stri
 
 /** @param {EventRow} e */
 const label = (e) => `${e.who ? `#${e.who} ` : ''}${e.side.padEnd(5)} ${e.type}${e.place ? ` (${e.place})` : ''}`;
+
+/** Two outcomes of a pick: kept in view (normal) or hidden (suspicious). @param {EventRow[]} events @returns {string} */
+function outcomeLine(events) {
+  const t = tallyEvents(events);
+  return `picks: ${t.picked} -> visible (normal): ${t.visible}, hidden (suspicious): ${t.hidden}, put back: ${t.returned}`;
+}
 
 /** @param {PoseRow} row @returns {Landmark[]} */
 function poseFromRow(row) {
@@ -179,6 +186,7 @@ function main() {
       '',
       `frames: ${rec.frames.length}, length: ${clock(lastT)}`,
       `settings changed: ${Object.keys(overrides).length ? JSON.stringify(overrides) : 'none'}`,
+      outcomeLine(events),
       `alerts now: ${alerts}${hours > 0 ? ` (${(alerts / hours).toFixed(1)} per hour)` : ''}`,
       `alerts in recording: ${recorded}, same: ${same}, new: ${alerts - same}, gone: ${recorded - same}`,
       `score alerts: ${scoreAlertTimes.length}${hours > 0 ? ` (${(scoreAlertTimes.length / hours).toFixed(1)} per hour)` : ''}`,

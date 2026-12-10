@@ -49,8 +49,42 @@ test('pick then put back, then pocket => normal', () => {
   ]);
 });
 
-test('holding item too long => timeout, later pocket is normal', () => {
-  assert.deepEqual(run([['shelf', 400], ['none', 9000], ['pocket', 800]]), ['picked', 'hold_timeout', 'hand_in_pocket']);
+test('holding item too long => carried, then timeout, later pocket is normal', () => {
+  assert.deepEqual(run([['shelf', 400], ['none', 9000], ['pocket', 800]]), ['picked', 'carried', 'hold_timeout', 'hand_in_pocket']);
+});
+
+test('item kept in plain view (hand or basket) => carried once, normal', () => {
+  assert.deepEqual(run([['shelf', 400], ['none', 3000]]), ['picked', 'carried']);
+});
+
+test('carried is not reported before the carry dwell, nor while the hand is still at the shelf', () => {
+  assert.deepEqual(run([['shelf', 400], ['none', 1500]]), ['picked']);
+  assert.deepEqual(run([['shelf', 5000]]), ['picked']);
+});
+
+test('item carried in plain view and hidden later is still suspicious', () => {
+  assert.deepEqual(run([['shelf', 400], ['none', 2500], ['bag', 600]]), ['picked', 'carried', 'suspicious:bag']);
+});
+
+test('suspicious reports how long after the pick the item was hidden', () => {
+  let state = createHandState(0);
+  let hidden = null;
+  let now = 0;
+  for (const [zone, ms] of [['shelf', 400], ['none', 300], ['pocket', 600]]) {
+    for (let t = 0; t < ms; t += 50) {
+      now += 50;
+      const out = stepHand(state, zone, now);
+      state = out.state;
+      if (out.event?.type === 'suspicious') hidden = out.event;
+    }
+  }
+  assert.ok(hidden && hidden.afterMs > 0 && hidden.afterMs < 2000);
+});
+
+test('a new pick forgets the previous carry', () => {
+  assert.deepEqual(run([['shelf', 400], ['none', 2500], ['shelf', 400], ['none', 500], ['shelf', 400], ['none', 2500]]), [
+    'picked', 'carried', 'put_back', 'picked', 'carried',
+  ]);
 });
 
 test('suspicious fires once per concealment', () => {

@@ -18,6 +18,7 @@ export const DEFAULTS = Object.freeze({
   shelfDwellMs: 300, // hand must stay this long in the shelf to count as "picked"
   concealDwellMs: 400, // hand must stay this long in pocket/chest/bag (arm swing is shorter)
   pocketDwellMs: 600, // empty hand in pocket this long => "hand in pocket (normal)"
+  carryDwellMs: 2000, // item kept out of pocket/chest/bag this long after leaving the shelf => carried in plain view (normal)
   holdTimeoutMs: 8000, // item still in hand after this => forget it (normal shopping)
   pocketRadius: 0.22, // × torso height (smaller = fewer "hands on hips" hits)
   pocketDrop: 0.12, // pocket centre below the hip, × torso height
@@ -36,8 +37,8 @@ export const DEFAULTS = Object.freeze({
  * @typedef {{pockets: Circle[], chest: Rect}} BodyZones
  * @typedef {'shelf'|'pocket'|'chest'|'bag'|'none'} Zone
  * @typedef {'pocket'|'chest'|'bag'} HidePlace
- * @typedef {{phase:'idle'|'holding', zone:Zone, zoneSince:number, lastSeen:number, fired:boolean, holdingSince:number, leftShelf:boolean, cooldownUntil:number}} HandState
- * @typedef {{type:'picked'}|{type:'put_back'}|{type:'hold_timeout'}|{type:'hand_in_pocket'}|{type:'suspicious', place:HidePlace}} RuleEvent
+ * @typedef {{phase:'idle'|'holding', zone:Zone, zoneSince:number, lastSeen:number, fired:boolean, holdingSince:number, leftShelf:boolean, carried:boolean, cooldownUntil:number}} HandState
+ * @typedef {{type:'picked'}|{type:'put_back'}|{type:'carried'}|{type:'hold_timeout'}|{type:'hand_in_pocket'}|{type:'suspicious', place:HidePlace, afterMs:number}} RuleEvent
  */
 
 /** @param {Landmark | undefined} lm @param {number} minVis */
@@ -158,13 +159,15 @@ export function classifyZone(hand, body, shelf, bags, isHolding = false) {
 
 /** @param {number} now @returns {HandState} */
 export function createHandState(now = 0) {
-  return { phase: 'idle', zone: 'none', zoneSince: now, lastSeen: now, fired: false, holdingSince: 0, leftShelf: false, cooldownUntil: 0 };
+  return { phase: 'idle', zone: 'none', zoneSince: now, lastSeen: now, fired: false, holdingSince: 0, leftShelf: false, carried: false, cooldownUntil: 0 };
 }
 
 /**
  * One step of the per-hand state machine.
  * idle --(dwell in shelf)--> holding --(dwell in pocket/chest/bag)--> SUSPICIOUS
+ * holding --(item stays in plain view)--> carried (normal), still watched until the timeout.
  * holding --(back to shelf)--> put back; holding --(timeout)--> idle.
+ * Two outcomes after a pick: item stays visible (carried / put back) or is hidden (SUSPICIOUS).
  * @param {HandState} prev @param {Zone} rawZone @param {number} now @param {typeof DEFAULTS} [cfg]
  * @returns {{state: HandState, event: RuleEvent | null}}
  */
@@ -185,7 +188,7 @@ export function stepHand(prev, rawZone, now, cfg = DEFAULTS) {
   if (s.phase === 'idle') {
     if (s.fired || now < s.cooldownUntil) return { state: s, event: null };
     if (zone === 'shelf' && dwell >= cfg.shelfDwellMs) {
-      return { state: { ...s, fired: true, phase: 'holding', holdingSince: now, leftShelf: false }, event: { type: 'picked' } };
+      return { state: { ...s, fired: true, phase: 'holding', holdingSince: now, leftShelf: false, carried: false }, event: { type: 'picked' } };
     }
     if (zone === 'pocket' && dwell >= cfg.pocketDwellMs) {
       return { state: { ...s, fired: true }, event: { type: 'hand_in_pocket' } };
@@ -199,8 +202,11 @@ export function stepHand(prev, rawZone, now, cfg = DEFAULTS) {
   if (zone === 'shelf' && s.leftShelf && dwell >= cfg.shelfDwellMs) {
     return { state: { ...s, fired: true, phase: 'idle' }, event: { type: 'put_back' } };
   }
+  if (zone === 'none' && s.leftShelf && !s.carried && dwell >= cfg.carryDwellMs) {
+    return { state: { ...s, carried: true }, event: { type: 'carried' } };
+  }
   if ((zone === 'pocket' || zone === 'chest' || zone === 'bag') && dwell >= cfg.concealDwellMs) {
-    return { state: { ...s, fired: true, phase: 'idle', cooldownUntil: now + cfg.cooldownMs }, event: { type: 'suspicious', place: zone } };
+    return { state: { ...s, fired: true, phase: 'idle', cooldownUntil: now + cfg.cooldownMs }, event: { type: 'suspicious', place: zone, afterMs: Math.round(now - s.holdingSince) } };
   }
   if (zone !== 'shelf' && now - s.holdingSince > cfg.holdTimeoutMs) {
     return { state: { ...s, phase: 'idle' }, event: { type: 'hold_timeout' } };

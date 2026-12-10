@@ -12,11 +12,13 @@ const PLACE_NAME = { pocket: 'халаас', chest: 'өвөр', bag: 'уут / �
 export function eventText(side, event) {
   const who = SIDE_NAME[side];
   if (event.type === 'suspicious') {
-    return { text: `${who}: тавиураас авсан зүйлээ ${PLACE_NAME[event.place]} руу хийлээ`, isSuspicious: true };
+    const after = Number.isFinite(event.afterMs) && event.afterMs > 0 ? ` (${(event.afterMs / 1000).toFixed(1)} сек-ийн дараа)` : '';
+    return { text: `${who}: тавиураас авсан зүйлээ ${PLACE_NAME[event.place]} руу хийж, харагдахгүй болгов${after}`, isSuspicious: true };
   }
   const texts = {
     picked: `${who}: тавиураас бараа авлаа`,
     put_back: `${who}: барааг буцааж тавилаа`,
+    carried: `${who}: бараагаа ил барьж явна (гар эсвэл сагсанд харагдаж байна), хэвийн`,
     hold_timeout: `${who}: бараа гартаа удсан тул хяналтаас хаслаа`,
     hand_in_pocket: `${who}: хоосон гараа халаасандаа хийлээ (хэвийн)`,
   };
