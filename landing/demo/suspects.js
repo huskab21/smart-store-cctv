@@ -72,9 +72,10 @@ function closest(people) {
 }
 
 /**
- * @param {{button: HTMLButtonElement, video: HTMLVideoElement, canvas: HTMLCanvasElement, log: HTMLUListElement, status: Status}} ui
+ * @param {{button: HTMLButtonElement, video: HTMLVideoElement, canvas: HTMLCanvasElement, log: HTMLUListElement, status: Status,
+ *          evidence?: (now: number, text: string) => HTMLElement}} ui evidence: clip of the moment, else a snapshot
  */
-export function createSuspects({ button, video, canvas, log, status }) {
+export function createSuspects({ button, video, canvas, log, status, evidence }) {
   /** @type {Promise<Models> | null} */
   let modelsLoading = null;
   /** @type {Models | null} */
@@ -142,8 +143,10 @@ export function createSuspects({ button, video, canvas, log, status }) {
           if (reported.has(`${person.id}:${hit.name}`)) return;
           reported.add(`${person.id}:${hit.name}`);
           const tag = next.length > 1 ? `Хүн ${person.id} · ` : '';
-          status.suspicious(tag + hitText(hit), performance.now());
-          addLog(log, tag + hitText(hit), true, snapshot(video, canvas));
+          const at = performance.now();
+          const text = tag + hitText(hit);
+          status.suspicious(text, at);
+          addLog(log, text, true, evidence ? evidence(at, text) : snapshot(video, canvas));
         })
         .catch(() => {}) // a failed check is retried on the next second
         .finally(() => (isBusy = false));
