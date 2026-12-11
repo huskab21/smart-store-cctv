@@ -1,5 +1,6 @@
 // UI helpers: drawing zones with touch/mouse, saved zones, status badge and event log.
 import { toShelf } from './rules.js';
+import { LOG_REMOVED } from './clip-view.js';
 
 /** @typedef {import('./rules.js').Rect} Rect @typedef {import('./rules.js').Point} Point @typedef {import('./rules.js').Polygon} Polygon */
 /** @typedef {'shelf'|'bag'} ZoneKind */
@@ -158,9 +159,10 @@ export function createStatus(badge, detail) {
 }
 
 /**
- * @param {HTMLUListElement} list @param {string} text @param {boolean} isBad @param {string | null} snapshotUrl
+ * @param {HTMLUListElement} list @param {string} text @param {boolean} isBad
+ * @param {string | HTMLElement | null} media a snapshot URL, or an element such as an event clip
  */
-export function addLog(list, text, isBad, snapshotUrl) {
+export function addLog(list, text, isBad, media) {
   const item = document.createElement('li');
   if (isBad) item.className = 'is-bad';
   const time = document.createElement('time');
@@ -168,14 +170,21 @@ export function addLog(list, text, isBad, snapshotUrl) {
   const label = document.createElement('span');
   label.textContent = text;
   item.append(time, label);
-  if (snapshotUrl) {
+  if (typeof media === 'string') {
     const img = document.createElement('img');
-    img.src = snapshotUrl;
+    img.src = media;
     img.alt = 'Сэжигтэй мөчийн зураг';
     item.append(img);
+  } else if (media) {
+    item.append(media);
   }
   list.prepend(item);
-  while (list.children.length > LOG_LIMIT) list.lastElementChild?.remove();
+  while (list.children.length > LOG_LIMIT) {
+    const old = list.lastElementChild;
+    if (!old) break;
+    old.querySelectorAll('.clip').forEach((clip) => clip.dispatchEvent(new Event(LOG_REMOVED))); // frees the clip's frames
+    old.remove();
+  }
 }
 
 /** Small JPEG of the current frame with the overlay, for the event log. @param {HTMLVideoElement} video @param {HTMLCanvasElement} canvas */

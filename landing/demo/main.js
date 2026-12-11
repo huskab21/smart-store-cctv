@@ -10,6 +10,7 @@ import { cameraError, openCamera } from './camera.js';
 import { ALERT_THRESHOLD } from './suspicion.js';
 import { createScoreMeter, scoreAlertText } from './score-meter.js';
 import { createSuspects } from './suspects.js';
+import { createEventClips } from './clip-view.js';
 
 /** @typedef {import('./rules.js').Rect} Rect @typedef {import('./rules.js').Landmark} Landmark @typedef {import('./rules.js').RuleEvent} RuleEvent */
 
@@ -44,8 +45,11 @@ let rules = DEFAULTS; // gets the video's aspect once it opens
 let tracks = createTracks();
 const shelfWatch = createShelfWatch(video);
 const recorder = createRecorder();
+const clips = createEventClips(video, canvas);
+/** Looping clip from 2.5 s before to 2.5 s after a suspicious moment. @param {number} now @param {string} text */
+const evidence = (now, text) => clips.evidence(now, text, snapshot(video, canvas));
 const suspectBtn = /** @type {HTMLButtonElement} */ (byId('addSuspect'));
-const suspects = createSuspects({ button: suspectBtn, video, canvas, log, status });
+const suspects = createSuspects({ button: suspectBtn, video, canvas, log, status, evidence });
 /** @type {Rect[]} */
 let autoBags = [];
 let bagsSeenAt = 0;
@@ -82,7 +86,7 @@ function report(side, event, now, who, tag) {
   const text = tag + raw;
   if (isSuspicious) status.suspicious(text, now);
   else status.normal(text, now);
-  addLog(log, text, isSuspicious, isSuspicious ? snapshot(video, canvas) : null);
+  addLog(log, text, isSuspicious, isSuspicious ? evidence(now, text) : null);
   recorder.addEvent(now, side, event, who);
 }
 
@@ -139,10 +143,13 @@ function loop(vision) {
     const tagOf = (/** @type {number} */ id) => (people.length > 1 ? `Хүн ${id} · ` : '');
     for (const p of people) {
       for (const { side, event } of p.events) report(side, event, now, p.id, tagOf(p.id));
-      if (p.alert) addLog(log, tagOf(p.id) + scoreAlertText(p.alert), true, snapshot(video, canvas));
+      if (p.alert) {
+        const text = tagOf(p.id) + scoreAlertText(p.alert);
+        addLog(log, text, true, evidence(now, text));
+      }
     }
     const shelfNote = shelfWatch({ now, people: poses, shelf: zones.shelf, isHolding }, people.flatMap((p) => p.events));
-    if (shelfNote) addLog(log, shelfNote.text, shelfNote.isSuspicious, shelfNote.isSuspicious ? snapshot(video, canvas) : null);
+    if (shelfNote) addLog(log, shelfNote.text, shelfNote.isSuspicious, shelfNote.isSuspicious ? evidence(now, shelfNote.text) : null);
     meter.update(Math.max(0, ...people.map((p) => p.score)));
     suspects.update(people, now);
     const seenSuspect = people.map((p) => suspects.nameOf(p.id)).find(Boolean);
@@ -156,6 +163,7 @@ function loop(vision) {
       return { lms: p.lms, body: p.body, hands: p.views, label, isSuspicious: p.score >= ALERT_THRESHOLD || name !== null };
     });
     drawScene(ctx, { shelf: zones.shelf, bags, draft: drawer.getDraft(), people: views });
+    clips.capture(now); // after drawing, so clips show the skeleton and zones too
   };
   requestAnimationFrame(tick);
 }
