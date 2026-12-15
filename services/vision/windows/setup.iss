@@ -1,4 +1,4 @@
-[Setup]
+﻿[Setup]
 AppId={{B7EFBBA5-7C2F-4A7D-BBE3-2AD252B29F20}
 AppName=Smart Store Vision
 AppVersion=1.0
@@ -19,6 +19,10 @@ Source: "..\requirements.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\windows\*"; DestDir: "{app}\windows"; Flags: ignoreversion recursesubdirs
 Source: "..\..\..\landing\demo\action-model.json"; DestDir: "{app}\landing\demo"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "..\models\*"; DestDir: "{app}\models"; Flags: ignoreversion recursesubdirs skipifsourcedoesntexist
+
+[Icons]
+; runminimized: show.bat's own console stays out of the way, only the camera window shows.
+Name: "{autodesktop}\Камер харах"; Filename: "{app}\windows\show.bat"; WorkingDir: "{app}"; Flags: runminimized
 
 [Code]
 var

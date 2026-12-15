@@ -23,6 +23,8 @@ from alerts import notify
 from detector import MotionGate, detect_people, load_detector
 from faces import FaceWatch
 from labels import FLAG_S, annotators, person_label
+
+ALERT_GAP_S = 60.0  # seconds between two alerts about the same person
 from poses import PoseFinder
 from rules import Rules, step_person
 from screen_source import open_source
@@ -168,17 +170,26 @@ def main() -> int:
     if actions:
         actions.aspect = width / height
 
+    alerted: dict = {}  # track id -> time (s) of its last popup / Telegram message
+
+    def alert(track: int, at_s: float, text: str) -> None:
+        """One alert per person a minute: every event still goes to the log, but a stack of popups helps nobody."""
+        if at_s - alerted.get(track, -ALERT_GAP_S) >= ALERT_GAP_S:
+            alerted[track] = at_s
+            notify(text)
+
     def ask_model(track: int, at_s: float, landmarks, zones: tuple[str, ...]) -> None:
         hit = actions.add(track, at_s, landmarks, zones)
         if hit:
             flagged[track] = at_s + FLAG_S
             at = emit({"t": at_s, "track": track, "event": f"model:{hit[0] or 'hide'}", "p": round(hit[1], 2)}, args.clip_start)
-            notify(f"{at} {model_text(hit[0], hit[1], track)}")
+            alert(track, at_s, f"{at} {model_text(hit[0], hit[1], track)}")
 
     if args.show:
         # Resizable and small: with a screen: source the window must not cover the captured area.
         cv2.namedWindow("vision", cv2.WINDOW_NORMAL)
         cv2.resizeWindow("vision", 640, max(1, round(640 * height / width)))
+        cv2.setWindowProperty("vision", cv2.WND_PROP_TOPMOST, 1)  # opened from a shortcut it must not hide behind other windows
 
     # The loop ends when the stream drops; windows/run.bat restarts the script, which reconnects.
     while ok:
@@ -213,7 +224,7 @@ def main() -> int:
                 at = emit({"t": t, "track": track, "event": event, "hand": side}, args.clip_start)
                 if event.startswith("suspicious:"):
                     flagged[track] = t + FLAG_S
-                    notify(f"{at} Сэжигтэй: бараагаа {PLACE_TEXT[event.split(':')[1]]} хийлээ (#{track})")
+                    alert(track, t, f"{at} Сэжигтэй: бараагаа {PLACE_TEXT[event.split(':')[1]]} хийлээ (#{track})")
             if actions:
                 # After the rules, so the model's alert can name the zone a hand is in (pocket / chest / bag).
                 watched[track] = (box, tuple(hand.zone for hand in hands.values()))
@@ -246,7 +257,8 @@ def main() -> int:
             view = box_annotator.annotate(view, detections, custom_color_lookup=colours)
             view = label_annotator.annotate(view, detections, texts, custom_color_lookup=colours)
             cv2.imshow("vision", view)
-            if cv2.waitKey(1) & 0xFF == ord("q"):
+            # Q or the window's X: without the X check imshow would open the window again on the next frame.
+            if cv2.waitKey(1) & 0xFF == ord("q") or cv2.getWindowProperty("vision", cv2.WND_PROP_VISIBLE) < 1:
                 break
         for skipped in range(1, step):
             if not (watched and skipped in between_poses):
