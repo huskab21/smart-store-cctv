@@ -4,11 +4,12 @@ The team publishes one with make_update.py and `gh release create` (see make_upd
 once at login with --every 1800: when the latest release is not the one installed, its vision-update.zip is checked
 against its .sha256, the files are replaced (the old ones go to backup/<old version>/) and detect.py is stopped, so
 run.bat starts it again on the new version. This shop's own files (camera.txt, zone.json, telegram.txt, rate.txt,
-logs/, .venv/) are never touched. Progress goes to logs/update.log. update_url.txt (one line) overrides the release URL.
+logs/, .venv/, python/) are never touched. Progress goes to logs/update.log. update_url.txt (one line) overrides the release URL.
 """
 
 import argparse
 import hashlib
+import importlib.util
 import io
 import json
 import os
@@ -27,9 +28,10 @@ APP = Path(__file__).resolve().parent
 LATEST = "https://api.github.com/repos/huskab21/smart-store-cctv/releases/latest"
 ASSET = "vision-update.zip"
 KEEP = {"camera.txt", "zone.json", "shelves.json", "reference.png", "telegram.txt", "rate.txt", "version.txt", "update_url.txt"}
-KEEP_DIRS = {".venv", "logs", "backup"}
-# shortcut: cmd reads a .bat while it runs it, so the running run.bat is never replaced; a new run.bat needs the installer.
-SKIP = {"windows/run.bat"}
+KEEP_DIRS = {".venv", "python", "logs", "backup"}  # python/: the Python the installer brings
+# shortcut: cmd reads a .bat while it runs it, so a running run.bat is never replaced; a new one needs the installer.
+SKIP = {"windows/run.bat", "windows/shelf-run.bat"}
+RESTART = ("detect.py", "shelf.py")  # the background programs a new version must restart
 
 
 def log(text: str) -> None:
@@ -71,6 +73,8 @@ def install_requirements(z: zipfile.ZipFile, app: Path) -> None:
     """New packages first: if pip fails, nothing of the update is applied and the old version keeps running."""
     if "requirements.txt" not in z.namelist():
         return
+    if importlib.util.find_spec("pip") is None:
+        return  # the installer's Python has no pip: its packages change only with a new Setup.exe
     new = z.read("requirements.txt")
     old = app / "requirements.txt"
     if old.exists() and old.read_bytes() == new:
@@ -101,12 +105,12 @@ def apply(z: zipfile.ZipFile, app: Path, tag: str, old: str) -> list[str]:
 
 
 def stop_detector(app: Path) -> int:
-    """Stops the background detect.py (not the «Камер харах» window); run.bat starts it again in 10 s."""
+    """Stops the background detect.py / shelf.py (not the «Камер харах» window); run.bat starts it again in 10 s."""
     stopped = 0
     for p in psutil.process_iter(["cmdline", "cwd"]):
         try:
             cmd = p.info["cmdline"] or []
-            if "detect.py" in cmd and "--show" not in cmd and Path(p.info["cwd"] or ".").resolve() == app:
+            if any(name in cmd for name in RESTART) and "--show" not in cmd and Path(p.info["cwd"] or ".").resolve() == app:
                 p.kill()
                 stopped += 1
         except (psutil.Error, OSError):
@@ -125,7 +129,7 @@ def check_once(app: Path, url: str) -> bool:
         return False
     z = check_zip(get(assets[ASSET], timeout=600), get(assets[ASSET + ".sha256"]).decode())
     names = apply(z, app, tag, old)
-    log(f"updated {old or 'installer'} -> {tag}: {len(names)} files, restarted {stop_detector(app)} detector process(es)")
+    log(f"updated {old or 'installer'} -> {tag}: {len(names)} files, restarted {stop_detector(app)} process(es)")
     return True
 
 

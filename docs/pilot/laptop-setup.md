@@ -1,5 +1,12 @@
 # Pilot on the shop's own laptop (Windows)
 
+**Empty-shelf alerts (the first feature):** run `Smart-Store-Vision-Setup.exe` from the USB stick (CI artifact of
+the «Build Windows installer» workflow). No Python install. Enter the DVR address (or `0`) and, if you have them,
+the Telegram bot token and chat id. Then «Тавиураа одоо зурах» opens the setup page: draw round each shelf, name
+it, «Хадгалах». It runs at every login; the log is `logs\shelf.log`. To redraw, the desktop icon «Тавиур тохируулах».
+
+The rest of this page is the older theft-detection pilot (`windows\install.bat`, Python 3.12 + `.venv`).
+
 Most shops have no PC, only a DVR. For the first pilot we run `services/vision` on an old Windows laptop on the
 same router as the DVR. Later: a small mini PC instead.
 

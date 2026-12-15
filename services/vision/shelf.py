@@ -90,6 +90,11 @@ def load_every(path: Path) -> float:
     return every * 60 if every in EVERY_CHOICES else DEFAULT_EVERY_MIN * 60
 
 
+def stamps(*files: Path) -> list[float]:
+    """When each file last changed (0 while missing, e.g. mid-save)."""
+    return [f.stat().st_mtime if f.exists() else 0.0 for f in files]
+
+
 def low_now(ref: np.ndarray, gray: np.ndarray, shelves: list[dict]) -> dict[int, dict]:
     """Index -> result for each shelf that reads low or empty."""
     results = {i: check_zone(ref, gray, s["rect"], outline=outline_of(s)) for i, s in enumerate(shelves)}
@@ -160,9 +165,13 @@ def main() -> int:
         print(f"no shelves in {args.shelves} or unreadable {reference}", file=sys.stderr)
         return 1
     ref = grab_gray(ref_img)
+    saved = stamps(args.shelves, reference)
 
     alerted: set[int] = set()
     while True:
+        if stamps(args.shelves, reference) != saved:
+            print("shelves re-saved on the setup page: restarting to read them", file=sys.stderr)
+            return 0  # windows/shelf-run.bat starts it again in 10 s
         frame = snapshot(args.source)
         if frame is None:
             emit({"event": "no_picture"})  # DVR off or network down: try again next time
@@ -181,7 +190,9 @@ def main() -> int:
                 notify(alert_text(shelves, again, new), photo(frame, shelves, set(again)))
         if args.once:
             return 0
-        time.sleep(every)
+        until = time.time() + every
+        while time.time() < until and stamps(args.shelves, reference) == saved:  # a re-save wakes it early
+            time.sleep(5)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,5 @@
+# The Python inside the Windows installer (Setup.exe): only what shelf.py and shelf_setup.py need.
+# CI installs these as wheels into the embeddable Python; the shop PC never runs pip.
+numpy>=2.0
+opencv-python-headless>=4.10
+psutil>=7.0

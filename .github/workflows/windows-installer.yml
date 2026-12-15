@@ -2,9 +2,10 @@ name: Build Windows installer
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - feat/windows-installer
+  pull_request:
+    paths:
+      - services/vision/**
+      - .github/workflows/windows-installer.yml
 
 permissions:
   contents: read
@@ -16,14 +17,31 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Python for pip
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
       - name: Install Inno Setup
         run: choco install innosetup --yes --no-progress
 
       - name: Build installer
         shell: pwsh
+        run: services\vision\windows\build-installer.ps1
+
+      - name: Install it, run it, uninstall it
+        shell: pwsh
         run: |
-          $env:Path += ";${env:ProgramFiles(x86)}\Inno Setup 6"
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" services\vision\windows\setup.iss
+          $app = "$env:LOCALAPPDATA\SmartStore\Vision"
+          Start-Process services\vision\dist\Smart-Store-Vision-Setup.exe -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES" -Wait
+          # Its own Python, no pip: the packages and the app's modules must import from the app folder.
+          & "$app\python\python.exe" -c "import cv2, numpy, psutil, shelf, shelf_setup, updater; print('cv2', cv2.__version__)"
+          if ($LASTEXITCODE -ne 0) { throw "the installed app does not import" }
+          & "$app\python\python.exe" "$app\shelf.py" --help | Select-Object -First 1
+          if ($LASTEXITCODE -ne 0) { throw "shelf.py does not start" }
+          Start-Process "$app\unins000.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES" -Wait
+          Start-Sleep 5  # the uninstaller finishes from a copy in TEMP
+          if (Test-Path $app) { Get-ChildItem -Recurse $app; throw "uninstall left files behind" }
 
       - name: Upload installer
         uses: actions/upload-artifact@v4
