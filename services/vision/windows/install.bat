@@ -2,6 +2,10 @@
 rem One-time setup on the shop laptop. Double-click it, or run windows\install.bat. Safe to run again.
 cd /d "%~dp0.."
 
+if not "%~1"=="" (
+  echo %~1>camera.txt
+)
+
 py -3.12 --version >nul 2>&1 || (echo Install Python 3.12 from python.org first, then run this again. & pause & exit /b 1)
 if not exist .venv py -3.12 -m venv .venv || (pause & exit /b 1)
 .venv\Scripts\python.exe -m pip install -r requirements.txt || (pause & exit /b 1)
