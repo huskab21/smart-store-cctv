@@ -31,17 +31,28 @@ jobs:
 
       - name: Install it, run it, uninstall it
         shell: pwsh
+        timeout-minutes: 10
         run: |
           $app = "$env:LOCALAPPDATA\SmartStore\Vision"
-          Start-Process services\vision\dist\Smart-Store-Vision-Setup.exe -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES" -Wait
+          # WaitForExit, not Start-Process -Wait: that also waits for anything the process started.
+          function Run-For($exe, $argList, $what) {
+            $p = Start-Process $exe -ArgumentList $argList -PassThru
+            if (-not $p.WaitForExit(180000)) {
+              Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, Name, CommandLine | Format-Table -AutoSize | Out-String -Width 400
+              Get-Content "$env:TEMP\setup.log" -ErrorAction SilentlyContinue
+              throw "$what did not finish in 3 min"
+            }
+            Write-Host "$what exit $($p.ExitCode)"
+          }
+          Run-For services\vision\dist\Smart-Store-Vision-Setup.exe @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=`"$env:TEMP\setup.log`"") "install"
           # Its own Python, no pip: the packages and the app's modules must import from the app folder.
           & "$app\python\python.exe" -c "import cv2, numpy, psutil, shelf, shelf_setup, updater; print('cv2', cv2.__version__)"
           if ($LASTEXITCODE -ne 0) { throw "the installed app does not import" }
           & "$app\python\python.exe" "$app\shelf.py" --help | Select-Object -First 1
           if ($LASTEXITCODE -ne 0) { throw "shelf.py does not start" }
-          Start-Process "$app\unins000.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES" -Wait
-          Start-Sleep 5  # the uninstaller finishes from a copy in TEMP
-          if (Test-Path $app) { Get-ChildItem -Recurse $app; throw "uninstall left files behind" }
+          Run-For "$app\unins000.exe" @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART") "uninstall"
+          Start-Sleep 10  # the uninstaller finishes from a copy in TEMP
+          if (Test-Path $app) { Get-ChildItem -Recurse $app | Select-Object -First 20; throw "uninstall left files behind" }
 
       - name: Upload installer
         uses: actions/upload-artifact@v4
