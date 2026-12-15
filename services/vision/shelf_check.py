@@ -44,77 +44,109 @@ def _round(v: float) -> int:
     return math.floor(v + 0.5)  # JS Math.round; Python's round() rounds halves to even
 
 
-def bounds(g: np.ndarray, r: dict) -> tuple[int, int, int, int] | None:
-    """Normalised rect -> pixel (x0, x1, y0, y1), clamped; None when the zone has no pixels."""
+Box = tuple[int, int, int, int, np.ndarray]  # x0, x1, y0, y1 and the mask (True = inside) of those pixels
+
+
+def in_outline(outline: list[dict], xs: np.ndarray, ys: np.ndarray) -> np.ndarray:
+    """Even-odd ray cast, the formula of rules.js inPolygon, so both sides pick the same pixels."""
+    inside = np.zeros(np.broadcast(xs, ys).shape, bool)
+    with np.errstate(divide="ignore", invalid="ignore"):  # flat edges divide by 0 but never cross a row
+        for a, b in zip(outline, outline[-1:] + outline[:-1]):
+            cross = (a["y"] > ys) != (b["y"] > ys)
+            inside ^= cross & (xs < (b["x"] - a["x"]) * (ys - a["y"]) / (b["y"] - a["y"]) + a["x"])
+    return inside
+
+
+def bounds(g: np.ndarray, r: dict, outline: list[dict] | None = None) -> Box | None:
+    """Normalised rect (and outline) -> pixel box, clamped; None when the zone has no pixels.
+    A pixel is in the outline when its centre is."""
     h, w = g.shape
     x0 = max(0, math.floor(min(r["x1"], r["x2"]) * w))
     x1 = min(w, math.ceil(max(r["x1"], r["x2"]) * w))
     y0 = max(0, math.floor(min(r["y1"], r["y2"]) * h))
     y1 = min(h, math.ceil(max(r["y1"], r["y2"]) * h))
-    return (x0, x1, y0, y1) if x1 - x0 >= 2 and y1 - y0 >= 2 else None
+    if x1 - x0 < 2 or y1 - y0 < 2:
+        return None
+    if not outline:
+        return x0, x1, y0, y1, np.ones((y1 - y0, x1 - x0), bool)
+    xs = (np.arange(x0, x1) + 0.5) / w
+    ys = (np.arange(y0, y1)[:, None] + 0.5) / h
+    mask = in_outline(outline, xs[None, :], ys)
+    return (x0, x1, y0, y1, mask) if mask.any() else None
 
 
-def _mean(g: np.ndarray, b: tuple[int, int, int, int]) -> float:
-    x0, x1, y0, y1 = b
-    return float(g[y0:y1, x0:x1].mean())
+def _mean(g: np.ndarray, b: Box) -> float:
+    x0, x1, y0, y1, mask = b
+    return float(g[y0:y1, x0:x1][mask].sum()) / max(1, int(mask.sum()))
 
 
-def _edges(g: np.ndarray, b: tuple[int, int, int, int], cfg: dict, light: float = 1.0) -> float:
-    x0, x1, y0, y1 = b
+def _edges(g: np.ndarray, b: Box, cfg: dict, light: float = 1.0) -> float:
+    x0, x1, y0, y1, mask = b
     z = g[y0:y1, x0:x1].astype(np.int16)
     grad = np.abs(z[:-1, 1:] - z[:-1, :-1]) + np.abs(z[1:, :-1] - z[:-1, :-1])
-    return int((grad > cfg["edgeThreshold"] * light).sum()) / max(1, (x1 - x0 - 1) * (y1 - y0 - 1))
+    m = mask[:-1, :-1]
+    return int((grad > cfg["edgeThreshold"] * light)[m].sum()) / max(1, int(m.sum()))
 
 
-def changed_share(ref: np.ndarray, cur: np.ndarray, rect: dict, cfg: dict = DEFAULTS) -> float:
-    b = bounds(ref, rect)
-    if not b:
-        return 0.0
-    x0, x1, y0, y1 = b
+def _changed(ref: np.ndarray, cur: np.ndarray, b: Box, cfg: dict) -> float:
+    x0, x1, y0, y1, mask = b
     shift = _mean(cur, b) - _mean(ref, b)
     diff = cur[y0:y1, x0:x1].astype(np.float64) - ref[y0:y1, x0:x1] - shift
-    return float((np.abs(diff) > cfg["pixelDelta"]).mean())
+    return float((np.abs(diff[mask]) > cfg["pixelDelta"]).mean())
 
 
-def light_ratio(ref: np.ndarray, cur: np.ndarray, rect: dict, cfg: dict = DEFAULTS) -> float:
-    b = bounds(ref, rect)
-    if not b:
-        return 1.0
+def _light(ref: np.ndarray, cur: np.ndarray, b: Box, cfg: dict) -> float:
     r = _mean(cur, b) / max(1.0, _mean(ref, b))
     return min(cfg["maxLight"], max(1 / cfg["maxLight"], r))
 
 
-def fill_share(ref: np.ndarray, cur: np.ndarray, rect: dict, cfg: dict = DEFAULTS, light: float | None = None) -> float:
-    b = bounds(ref, rect)
-    if not b:
-        return 0.0
-    light = light_ratio(ref, cur, rect, cfg) if light is None else light
-    x0, x1, y0, y1 = b
+def _fill(ref: np.ndarray, cur: np.ndarray, b: Box, cfg: dict, light: float) -> float:
+    x0, x1, y0, y1, mask = b
     width = (x1 - x0) / cfg["strips"]
     ratios = []
     for k in range(cfg["strips"]):
-        strip = (_round(x0 + k * width), _round(x0 + (k + 1) * width), y0, y1)
-        if strip[1] - strip[0] < 2:
+        sx0, sx1 = _round(x0 + k * width), _round(x0 + (k + 1) * width)
+        if sx1 - sx0 < 2:
             continue
+        strip = (sx0, sx1, y0, y1, mask[:, sx0 - x0 : sx1 - x0])
         ref_edges = _edges(ref, strip, cfg)
         if ref_edges >= cfg["minEdgeDensity"]:
             ratios.append(min(1.0, _edges(cur, strip, cfg, light) / ref_edges))
     return sum(ratios) / len(ratios) if ratios else 0.0
 
 
-def check_zone(ref: np.ndarray, cur: np.ndarray, rect: dict, cfg: dict = DEFAULTS) -> dict:
-    """{status, changed, refEdges, curEdges, fill}; status ok / changed / low / maybe_empty / unknown."""
+def changed_share(ref: np.ndarray, cur: np.ndarray, rect: dict, cfg: dict = DEFAULTS, outline: list[dict] | None = None) -> float:
+    b = bounds(ref, rect, outline)
+    return _changed(ref, cur, b, cfg) if b else 0.0
+
+
+def light_ratio(ref: np.ndarray, cur: np.ndarray, rect: dict, cfg: dict = DEFAULTS, outline: list[dict] | None = None) -> float:
+    b = bounds(ref, rect, outline)
+    return _light(ref, cur, b, cfg) if b else 1.0
+
+
+def fill_share(ref: np.ndarray, cur: np.ndarray, rect: dict, cfg: dict = DEFAULTS, light: float | None = None,
+               outline: list[dict] | None = None) -> float:
+    b = bounds(ref, rect, outline)
+    if not b:
+        return 0.0
+    return _fill(ref, cur, b, cfg, _light(ref, cur, b, cfg) if light is None else light)
+
+
+def check_zone(ref: np.ndarray, cur: np.ndarray, rect: dict, cfg: dict = DEFAULTS, outline: list[dict] | None = None) -> dict:
+    """{status, changed, refEdges, curEdges, fill}; status ok / changed / low / maybe_empty / unknown.
+    With an outline (a hand-drawn shelf) only the pixels inside it count; rect is then its bounding box."""
     unknown = {"status": "unknown", "changed": 0, "refEdges": 0, "curEdges": 0, "fill": 0}
-    b = bounds(ref, rect)
-    if ref.shape != cur.shape or not b:
+    b = bounds(ref, rect, outline) if ref.shape == cur.shape else None
+    if not b:
         return unknown
     ref_edges = _edges(ref, b, cfg)
     if ref_edges < cfg["minEdgeDensity"]:
         return {**unknown, "refEdges": ref_edges}
-    light = light_ratio(ref, cur, rect, cfg)
+    light = _light(ref, cur, b, cfg)
     cur_edges = _edges(cur, b, cfg, light)
-    changed = changed_share(ref, cur, rect, cfg)
-    fill = fill_share(ref, cur, rect, cfg, light)
+    changed = _changed(ref, cur, b, cfg)
+    fill = _fill(ref, cur, b, cfg, light)
     status = "ok"
     if fill <= cfg["emptyFill"]:
         status = "maybe_empty"

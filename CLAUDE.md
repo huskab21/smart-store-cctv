@@ -36,8 +36,10 @@ decisions live here and in PRs. Update this file in the PR that changes a decisi
   «2. 2-р тавиур · Кока-Кола: дуусч байна (~20% үлдсэн)». Low must read twice (30 s apart), one message per shelf
   until it is restocked, dark frames skipped. `shelf_check.py` is the same maths as `landing/shelf/shelf-diff.js`;
   both check `landing/shelf/shelf-fixture.json` (rewrite: `SHELF_FIXTURE_WRITE=1 node --test landing/shelf/shelf-diff.test.js`).
-  Setup: `shelf_setup.py <camera>` serves `shelf_setup.html` on 127.0.0.1:8765: drag a box per shelf, name it,
-  «Хадгалах» writes `shelves.json` + `reference.png` (the picture shown), «Одоо шалгах» runs the check once.
+  Setup: `shelf_setup.py <camera>` serves `shelf_setup.html` on 127.0.0.1:8765: live view (~1 picture/s), draw round each shelf by hand
+  (`outline` points + its box `rect`; only pixels inside count, both sides), name it, pick how often to check (10 min .. 6 h, `every_min`), «Хадгалах» writes `shelves.json` + `reference.png`
+  (the picture shown), «Одоо шалгах» runs the check once.
+  Saved shelves stay hidden; a low one is painted red, on the page and in the Telegram photo.
   Next: a Setup.exe with Python inside (no install-time pip) that runs `shelf.py` and has a setup shortcut.
 - `tools/`: `replay.mjs` (replay a demo recording), `score.mjs` (alerts vs marks).
 

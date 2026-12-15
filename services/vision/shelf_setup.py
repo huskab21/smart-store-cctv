@@ -1,5 +1,5 @@
 """Shelf setup page on this PC: shows the camera picture, the owner drags a box round each shelf and types the
-shelf and product, «Хадгалах» writes shelves.json and that same picture as reference.png (the full shelf) for shelf.py.
+shelf and product, picks how often to check, «Хадгалах» writes shelves.json and that same picture as reference.png (the full shelf) for shelf.py.
 
     python shelf_setup.py rtsp://admin:PASS@192.168.1.64:554/Streaming/Channels/101   # opens http://127.0.0.1:8765
     python shelf_setup.py 0                                                            # this PC's webcam
@@ -18,17 +18,17 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from shelf import load_shelves, snapshot
+from shelf import DEFAULT_EVERY_MIN, EVERY_CHOICES, MAX_POINTS, load_every, load_shelves, outline_of, snapshot
 from shelf_check import check_zone, crop_43, grab_gray
 
 PAGE = Path(__file__).with_name("shelf_setup.html")
-MAX_BODY = 64_000
+MAX_BODY = 1_000_000  # 50 hand-drawn shelves of 400 points each
 MAX_SHELVES = 50
 MAX_NAME = 80
 
 
-def parse_shelves(body: bytes) -> list[dict]:
-    """The page's POST body -> clean shelves; ValueError (Mongolian, shown to the owner) when anything is off."""
+def parse_setup(body: bytes) -> dict:
+    """The page's POST body -> clean shelves.json content; ValueError (Mongolian, shown to the owner) when anything is off."""
     try:
         data = json.loads(body)
     except (ValueError, UnicodeDecodeError):
@@ -44,19 +44,30 @@ def parse_shelves(body: bytes) -> list[dict]:
         rect = item.get("rect") if isinstance(item, dict) else None
         if not isinstance(name, str) or not name.strip() or len(name.strip()) > MAX_NAME:
             raise ValueError(f"{i}-р тавиурт нэр бичнэ үү ({MAX_NAME} тэмдэгтээс богино).")
+        outline = outline_of(item) if "outline" in item else None
+        if "outline" in item:
+            if not outline or not all(0 <= p["x"] <= 1 and 0 <= p["y"] <= 1 for p in outline):
+                raise ValueError(f"{i}-р тавиурын зураас буруу байна ({MAX_POINTS} хүртэл цэг). Дахин зурна уу.")
+            outline = [{"x": p["x"], "y": p["y"]} for p in outline]
+            xs, ys = [p["x"] for p in outline], [p["y"] for p in outline]
+            rect = {"x1": min(xs), "y1": min(ys), "x2": max(xs), "y2": max(ys)}  # the box always follows the outline
         coords = [rect.get(k) if isinstance(rect, dict) else None for k in ("x1", "y1", "x2", "y2")]
         if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= 1 for v in coords):
             raise ValueError(f"{i}-р тавиурын хүрээ буруу байна.")
         x1, y1, x2, y2 = coords
         if x2 - x1 < 0.01 or y2 - y1 < 0.01:
             raise ValueError(f"{i}-р тавиур хэт жижиг байна. Дахин зурна уу.")
-        shelves.append({"name": name.strip(), "rect": {"x1": x1, "y1": y1, "x2": x2, "y2": y2}})
-    return shelves
+        shelf = {"name": name.strip(), "rect": {"x1": x1, "y1": y1, "x2": x2, "y2": y2}}
+        shelves.append({**shelf, "outline": outline} if outline else shelf)
+    every = data.get("every_min", DEFAULT_EVERY_MIN)
+    if every not in EVERY_CHOICES or isinstance(every, bool):
+        raise ValueError("Шалгах давтамжийг жагсаалтаас сонгоно уу.")
+    return {"shelves": shelves, "every_min": every}
 
 
 def check_all(ref_img: np.ndarray, frame: np.ndarray, shelves: list[dict]) -> list[dict]:
     ref, cur = grab_gray(ref_img), grab_gray(frame)
-    return [{"name": s["name"], **check_zone(ref, cur, s["rect"])} for s in shelves]
+    return [{"name": s["name"], **check_zone(ref, cur, s["rect"], outline=outline_of(s))} for s in shelves]
 
 
 def make_handler(source: str, shelves_path: Path) -> type[BaseHTTPRequestHandler]:
@@ -93,7 +104,10 @@ def make_handler(source: str, shelves_path: Path) -> type[BaseHTTPRequestHandler
                     return
                 self.send(200, jpg.tobytes(), "image/jpeg")
             elif path == "/shelves":
-                self.send_json(200, {"shelves": load_shelves(shelves_path) if shelves_path.exists() else []})
+                saved = shelves_path.exists()
+                self.send_json(200, {"shelves": load_shelves(shelves_path) if saved else [],
+                                     "every_min": int(load_every(shelves_path) // 60) if saved else DEFAULT_EVERY_MIN,
+                                     "choices": EVERY_CHOICES})
             elif path == "/check":
                 self.check()
             else:
@@ -120,7 +134,7 @@ def make_handler(source: str, shelves_path: Path) -> type[BaseHTTPRequestHandler
                 self.send_json(413, {"error": "Өгөгдөл хэт том байна."})
                 return
             try:
-                shelves = parse_shelves(self.rfile.read(size))
+                setup = parse_setup(self.rfile.read(size))
             except ValueError as err:
                 self.send_json(400, {"error": str(err)})
                 return
@@ -132,8 +146,8 @@ def make_handler(source: str, shelves_path: Path) -> type[BaseHTTPRequestHandler
             if not cv2.imwrite(str(reference), frame):
                 self.send_json(500, {"error": "Зураг хадгалж чадсангүй. Хавтасны эрхийг шалгана уу."})
                 return
-            shelves_path.write_text(json.dumps({"shelves": shelves}, ensure_ascii=False, indent=2), encoding="utf-8")
-            self.send_json(200, {"saved": len(shelves)})
+            shelves_path.write_text(json.dumps(setup, ensure_ascii=False, indent=2), encoding="utf-8")
+            self.send_json(200, {"saved": len(setup["shelves"])})
 
         def log_message(self, *_: object) -> None:
             pass  # the owner sees the page, not a request log

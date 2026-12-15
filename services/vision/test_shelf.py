@@ -7,13 +7,15 @@ import urllib.request
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
+import cv2
 import numpy as np
 
 from alerts import photo_form
-from shelf import alert_text, load_shelves, photo, to_alert
+import shelf
+from shelf import alert_text, load_every, load_shelves, photo, to_alert
 from shelf_check import GRAB_HEIGHT, GRAB_WIDTH, check_zone, grab_gray
 import shelf_setup
-from shelf_setup import make_handler, parse_shelves
+from shelf_setup import make_handler, parse_setup
 
 FIXTURE = Path(__file__).resolve().parents[2] / "landing" / "shelf" / "shelf-fixture.json"
 
@@ -26,8 +28,8 @@ class FixtureTest(unittest.TestCase):
         for case in fx["cases"]:
             cur = np.array(case["cur"], dtype=np.uint8).reshape(shape)
             for want in case["results"]:
-                got = check_zone(ref, cur, want["rect"])
-                with self.subTest(case=case["name"], rect=want["rect"]):
+                got = check_zone(ref, cur, want["rect"], outline=want.get("outline"))
+                with self.subTest(case=case["name"], rect=want["rect"], outline=bool(want.get("outline"))):
                     self.assertEqual(got["status"], want["status"])
                     for key in ("changed", "refEdges", "curEdges", "fill"):
                         self.assertAlmostEqual(got[key], want[key], places=9, msg=key)
@@ -60,9 +62,16 @@ class AlertTest(unittest.TestCase):
         text = alert_text(shelves, {1: {"status": "low", "fill": 0.18}}, {1})
         self.assertIn("2. 2-р тавиур · Кока-Кола 1.5л: дуусч байна (~18% үлдсэн)", text)
 
-    def test_photo_is_a_jpeg(self):
-        shelves = [{"name": "a", "rect": {"x1": 0.1, "y1": 0.1, "x2": 0.5, "y2": 0.5}}]
-        self.assertTrue(photo(np.zeros((480, 640, 3), np.uint8), shelves, {0}).startswith(b"\xff\xd8"))
+    def test_photo_paints_only_the_low_shelf_red(self):
+        shelves = [{"name": "a", "rect": {"x1": 0.1, "y1": 0.1, "x2": 0.4, "y2": 0.4}},
+                   {"name": "b", "rect": {"x1": 0.5, "y1": 0.5, "x2": 0.9, "y2": 0.9},
+                    "outline": [{"x": 0.5, "y": 0.5}, {"x": 0.9, "y": 0.5}, {"x": 0.5, "y": 0.9}]}]
+        jpg = photo(np.full((480, 640, 3), 128, np.uint8), shelves, {1})
+        img = cv2.imdecode(np.frombuffer(jpg, np.uint8), cv2.IMREAD_COLOR)
+        b, g, r = (int(v) for v in img[int(480 * 0.6), int(640 * 0.6)])  # inside the low triangle
+        self.assertGreater(r, b + 40)
+        self.assertLess(abs(int(img[int(480 * 0.25), int(640 * 0.25)][2]) - 128), 10)  # the full shelf is not marked
+        self.assertLess(abs(int(img[int(480 * 0.85), int(640 * 0.85)][2]) - 128), 10)  # outside the triangle, in its box
 
     def test_photo_form_holds_caption_and_picture(self):
         body, kind = photo_form("42", "Тавиур", b"\xff\xd8jpg")
@@ -82,17 +91,45 @@ class LoadTest(unittest.TestCase):
         self.assertEqual(load_shelves(path), [good])
 
 
+class SnapshotTest(unittest.TestCase):
+    def test_skips_a_webcams_dark_start(self):
+        frames = [np.full((4, 4, 3), v, np.uint8) for v in [2] * 50 + [140] * 20]
+
+        class Cap:
+            def read(self):
+                return (True, frames.pop(0)) if frames else (False, None)
+
+            def release(self):
+                pass
+
+        original = shelf.open_source
+        shelf.open_source = lambda _source: Cap()
+        self.addCleanup(setattr, shelf, "open_source", original)
+        self.assertEqual(shelf.snapshot("0").mean(), 140)
+        self.assertEqual(len(frames), 10)  # stopped after 10 lit frames
+
+
 class SetupTest(unittest.TestCase):
     def test_parse_cleans_and_rejects(self):
         rect = {"x1": 0.1, "y1": 0.1, "x2": 0.5, "y2": 0.4}
-        self.assertEqual(parse_shelves(json.dumps({"shelves": [{"name": " Талх ", "rect": rect}]}).encode()),
-                         [{"name": "Талх", "rect": rect}])
+        self.assertEqual(parse_setup(json.dumps({"shelves": [{"name": " Талх ", "rect": rect}], "every_min": 360}).encode()),
+                         {"shelves": [{"name": "Талх", "rect": rect}], "every_min": 360})
+        self.assertEqual(parse_setup(json.dumps({"shelves": [{"name": "a", "rect": rect}]}).encode())["every_min"], 10)
         for bad in [b"nope", b"{}", json.dumps({"shelves": [{"name": "", "rect": rect}]}).encode(),
                     json.dumps({"shelves": [{"name": "a", "rect": {**rect, "x2": 1.5}}]}).encode(),
                     json.dumps({"shelves": [{"name": "a", "rect": {**rect, "x2": 0.1}}]}).encode(),
-                    json.dumps({"shelves": [{"name": "a", "rect": {**rect, "x1": True}}]}).encode()]:
+                    json.dumps({"shelves": [{"name": "a", "rect": {**rect, "x1": True}}]}).encode(),
+                    json.dumps({"shelves": [{"name": "a", "rect": rect}], "every_min": 7}).encode()]:
             with self.assertRaises(ValueError):
-                parse_shelves(bad)
+                parse_setup(bad)
+
+    def test_outline_sets_the_box_and_is_checked(self):
+        tri = [{"x": 0.2, "y": 0.1}, {"x": 0.6, "y": 0.3}, {"x": 0.3, "y": 0.5}]
+        got = parse_setup(json.dumps({"shelves": [{"name": "Ус", "rect": {}, "outline": tri}]}).encode())["shelves"][0]
+        self.assertEqual(got, {"name": "Ус", "rect": {"x1": 0.2, "y1": 0.1, "x2": 0.6, "y2": 0.5}, "outline": tri})
+        for bad in [tri[:2], [*tri[:2], {"x": 1.2, "y": 0.5}], [*tri[:2], {"x": "a", "y": 0.5}]]:
+            with self.assertRaises(ValueError):
+                parse_setup(json.dumps({"shelves": [{"name": "Ус", "outline": bad}]}).encode())
 
     def test_page_saves_the_shown_picture_and_checks(self):
         tmp = tempfile.TemporaryDirectory()
@@ -109,10 +146,12 @@ class SetupTest(unittest.TestCase):
         url = f"http://127.0.0.1:{server.server_address[1]}"
 
         self.assertTrue(urllib.request.urlopen(url + "/frame.jpg").read().startswith(b"\xff\xd8"))
-        body = json.dumps({"shelves": [{"name": "Кока-Кола", "rect": {"x1": 0.1, "y1": 0.1, "x2": 0.5, "y2": 0.5}}]})
+        body = json.dumps({"shelves": [{"name": "Кока-Кола", "rect": {"x1": 0.1, "y1": 0.1, "x2": 0.5, "y2": 0.5}}], "every_min": 20})
         urllib.request.urlopen(urllib.request.Request(url + "/save", body.encode(), method="POST"))
         self.assertEqual(load_shelves(shelves_path)[0]["name"], "Кока-Кола")
         self.assertTrue(shelves_path.with_name("reference.png").exists())
+        self.assertEqual(load_every(shelves_path), 1200)
+        self.assertEqual(json.loads(urllib.request.urlopen(url + "/shelves").read())["every_min"], 20)
         results = json.loads(urllib.request.urlopen(url + "/check").read())["results"]
         self.assertEqual((results[0]["name"], results[0]["status"]), ("Кока-Кола", "ok"))
         with self.assertRaises(urllib.error.HTTPError) as err:
