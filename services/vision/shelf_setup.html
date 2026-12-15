@@ -20,18 +20,21 @@
   .status { min-height: 24px; }
   .error { color: #f87171; }
   .ok { color: #4ade80; }
+  label { display: inline-flex; align-items: center; gap: 6px; }
+  select { font: inherit; padding: 8px; border-radius: 8px; border: 1px solid #2b303a; background: #1a1d24; color: inherit; }
 </style>
 </head>
 <body>
 <main>
   <h1>Тавиурын тохиргоо</h1>
   <p class="note">Зураг дээр тавиурын давхар бүрийг хулганаар чирж хүрээлээд, доор нь тавиур ба барааны нэрийг бичнэ.
-    Бараа дүүрэн үед «Хадгалах» дарна: тэр зураг «дүүрэн үеийн зураг» болно.</p>
+    Шалгах давтамжаа сонгоод, бараа дүүрэн үед «Хадгалах» дарна: тэр үеийн зураг «дүүрэн үеийн зураг» болно.</p>
   <canvas id="view" width="640" height="480"></canvas>
   <p id="status" class="status" role="status">Камерын зураг ачаалж байна…</p>
   <div class="controls">
-    <button id="refresh" type="button">Зураг шинэчлэх</button>
+    <label><input id="live" type="checkbox" checked /> Шууд харах</label>
     <button id="undo" type="button">Сүүлийнхийг устгах</button>
+    <label>Шалгах давтамж <select id="every"></select></label>
     <button id="save" type="button" class="primary">Хадгалах (одоо тавиур дүүрэн)</button>
     <button id="check" type="button">Одоо шалгах</button>
   </div>
@@ -46,6 +49,10 @@
   let shelves = []; // {name, rect: {x1, y1, x2, y2}} as shares of the picture (shelf.py reads the same)
   let results = [];
   let drag = null;
+  let isLoading = false;
+  const liveBox = document.getElementById('live');
+  const everySelect = document.getElementById('every');
+  const everyText = (m) => (m < 60 ? `${m} минут тутам` : `${m / 60} цаг тутам`);
 
   function say(text, kind = '') {
     statusBox.textContent = text;
@@ -107,14 +114,31 @@
     }));
   }
 
+  // One picture at a time: the server opens the camera, reads a frame and closes it again.
   async function loadPicture() {
-    say('Камерын зураг ачаалж байна…');
+    if (isLoading) return false;
+    isLoading = true;
     const res = await fetch('/frame.jpg?t=' + Date.now()).catch(() => null);
-    if (!res || !res.ok) return say(res ? await errorOf(res) : 'Програм хаагдсан байна. Дахин асаана уу.', 'error');
+    isLoading = false;
+    if (!res || !res.ok) {
+      say(res ? await errorOf(res) : 'Програм хаагдсан байна. Дахин асаана уу.', 'error');
+      return false;
+    }
+    const old = picture.src;
     picture.src = URL.createObjectURL(await res.blob());
-    await picture.decode();
-    say(shelves.length ? 'Зураг шинэчлэгдлээ.' : 'Тавиурын нэг давхрыг хулганаар чирж хүрээлнэ үү.');
+    await picture.decode().catch(() => {});
+    if (old) URL.revokeObjectURL(old);
     draw();
+    return true;
+  }
+
+  // shortcut: live view is a fresh snapshot every second (~1 frame/s), enough to aim the camera; real video would need
+  // a stream from the server. Paused while drawing, so the saved picture is the one the boxes were drawn on.
+  async function liveLoop() {
+    while (liveBox.checked) {
+      if (!drag && !(await loadPicture())) liveBox.checked = false;
+      await new Promise((r) => setTimeout(r, 1000));
+    }
   }
 
   canvas.addEventListener('pointerdown', (event) => {
@@ -141,20 +165,28 @@
     draw();
   });
 
-  document.getElementById('refresh').addEventListener('click', loadPicture);
+  liveBox.addEventListener('change', () => { if (liveBox.checked) liveLoop(); });
   document.getElementById('undo').addEventListener('click', () => {
     shelves.pop();
     results = [];
     renderList();
     draw();
   });
+  // The server saves the last picture it sent: stop live view and let a picture on its way land first.
+  async function stopLive() {
+    liveBox.checked = false;
+    while (isLoading) await new Promise((r) => setTimeout(r, 100));
+  }
+
   document.getElementById('save').addEventListener('click', async () => {
-    const res = await fetch('/save', { method: 'POST', body: JSON.stringify({ shelves }) }).catch(() => null);
+    await stopLive();
+    const res = await fetch('/save', { method: 'POST', body: JSON.stringify({ shelves, every_min: Number(everySelect.value) }) }).catch(() => null);
     if (!res) return say('Програм хаагдсан байна. Дахин асаана уу.', 'error');
     if (!res.ok) return say(await errorOf(res), 'error');
-    say(`${(await res.json()).saved} тавиур хадгалагдлаа. Одоо энэ цонхыг хааж болно.`, 'ok');
+    say(`${(await res.json()).saved} тавиур хадгалагдлаа, ${everyText(Number(everySelect.value))} шалгана. Одоо энэ цонхыг хааж болно.`, 'ok');
   });
   document.getElementById('check').addEventListener('click', async () => {
+    await stopLive(); // one camera user at a time
     say('Шалгаж байна…');
     const res = await fetch('/check').catch(() => null);
     if (!res) return say('Програм хаагдсан байна. Дахин асаана уу.', 'error');
@@ -166,10 +198,15 @@
 
   fetch('/shelves').then((r) => r.json()).then((data) => {
     shelves = data.shelves;
+    everySelect.replaceChildren(...data.choices.map((m) => new Option(everyText(m), m, false, m === data.every_min)));
     renderList();
     draw();
   }).catch(() => {});
-  loadPicture();
+  say('Камерын зураг ачаалж байна…');
+  loadPicture().then((ok) => {
+    if (ok) say(shelves.length ? 'Тавиурууд ачаалагдлаа.' : 'Тавиурын нэг давхрыг хулганаар чирж хүрээлнэ үү.');
+    liveLoop();
+  });
 </script>
 </body>
 </html>

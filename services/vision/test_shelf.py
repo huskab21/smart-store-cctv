@@ -11,10 +11,10 @@ import numpy as np
 
 from alerts import photo_form
 import shelf
-from shelf import alert_text, load_shelves, photo, to_alert
+from shelf import alert_text, load_every, load_shelves, photo, to_alert
 from shelf_check import GRAB_HEIGHT, GRAB_WIDTH, check_zone, grab_gray
 import shelf_setup
-from shelf_setup import make_handler, parse_shelves
+from shelf_setup import make_handler, parse_setup
 
 FIXTURE = Path(__file__).resolve().parents[2] / "landing" / "shelf" / "shelf-fixture.json"
 
@@ -104,14 +104,16 @@ class SnapshotTest(unittest.TestCase):
 class SetupTest(unittest.TestCase):
     def test_parse_cleans_and_rejects(self):
         rect = {"x1": 0.1, "y1": 0.1, "x2": 0.5, "y2": 0.4}
-        self.assertEqual(parse_shelves(json.dumps({"shelves": [{"name": " Талх ", "rect": rect}]}).encode()),
-                         [{"name": "Талх", "rect": rect}])
+        self.assertEqual(parse_setup(json.dumps({"shelves": [{"name": " Талх ", "rect": rect}], "every_min": 360}).encode()),
+                         {"shelves": [{"name": "Талх", "rect": rect}], "every_min": 360})
+        self.assertEqual(parse_setup(json.dumps({"shelves": [{"name": "a", "rect": rect}]}).encode())["every_min"], 10)
         for bad in [b"nope", b"{}", json.dumps({"shelves": [{"name": "", "rect": rect}]}).encode(),
                     json.dumps({"shelves": [{"name": "a", "rect": {**rect, "x2": 1.5}}]}).encode(),
                     json.dumps({"shelves": [{"name": "a", "rect": {**rect, "x2": 0.1}}]}).encode(),
-                    json.dumps({"shelves": [{"name": "a", "rect": {**rect, "x1": True}}]}).encode()]:
+                    json.dumps({"shelves": [{"name": "a", "rect": {**rect, "x1": True}}]}).encode(),
+                    json.dumps({"shelves": [{"name": "a", "rect": rect}], "every_min": 7}).encode()]:
             with self.assertRaises(ValueError):
-                parse_shelves(bad)
+                parse_setup(bad)
 
     def test_page_saves_the_shown_picture_and_checks(self):
         tmp = tempfile.TemporaryDirectory()
@@ -128,10 +130,12 @@ class SetupTest(unittest.TestCase):
         url = f"http://127.0.0.1:{server.server_address[1]}"
 
         self.assertTrue(urllib.request.urlopen(url + "/frame.jpg").read().startswith(b"\xff\xd8"))
-        body = json.dumps({"shelves": [{"name": "Кока-Кола", "rect": {"x1": 0.1, "y1": 0.1, "x2": 0.5, "y2": 0.5}}]})
+        body = json.dumps({"shelves": [{"name": "Кока-Кола", "rect": {"x1": 0.1, "y1": 0.1, "x2": 0.5, "y2": 0.5}}], "every_min": 20})
         urllib.request.urlopen(urllib.request.Request(url + "/save", body.encode(), method="POST"))
         self.assertEqual(load_shelves(shelves_path)[0]["name"], "Кока-Кола")
         self.assertTrue(shelves_path.with_name("reference.png").exists())
+        self.assertEqual(load_every(shelves_path), 1200)
+        self.assertEqual(json.loads(urllib.request.urlopen(url + "/shelves").read())["every_min"], 20)
         results = json.loads(urllib.request.urlopen(url + "/check").read())["results"]
         self.assertEqual((results[0]["name"], results[0]["status"]), ("Кока-Кола", "ok"))
         with self.assertRaises(urllib.error.HTTPError) as err:
