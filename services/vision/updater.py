@@ -100,9 +100,19 @@ def apply(z: zipfile.ZipFile, app: Path, tag: str, old: str) -> list[str]:
     return names
 
 
-def stop_detector(app: Path) -> int:
-    """Stops the background detect.py (not the «Камер харах» window); run.bat starts it again in 10 s."""
+def stop_detector(app: Path, with_loop: bool = False) -> int:
+    """Stops the background detect.py (not the «Камер харах» window); run.bat starts it again in 10 s.
+    with_loop also stops run.bat itself, so it does not start detect.py again (show.bat, while it uses the webcam)."""
+    run_bat = str(app / "windows" / "run.bat").lower()
     stopped = 0
+    for p in psutil.process_iter(["cmdline", "cwd"]):
+        try:
+            cmd = p.info["cmdline"] or []
+            if with_loop and run_bat in " ".join(cmd).lower().replace('"', ""):
+                p.kill()  # first the loop, so it cannot restart the detector killed below
+                stopped += 1
+        except (psutil.Error, OSError):
+            pass
     for p in psutil.process_iter(["cmdline", "cwd"]):
         try:
             cmd = p.info["cmdline"] or []
