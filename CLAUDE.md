@@ -14,12 +14,22 @@ decisions live here and in PRs. Update this file in the PR that changes a decisi
   `landing`, framework Next.js (`landing/vercel.json`).
 - `landing/demo/`: browser demo, MediaPipe pose + rules (shelf → pocket / chest / bag = suspicious).
   The «Видео файл» button runs a saved clip through the same rules; «Бичих» saves pose JSON for `tools/replay.mjs`.
+  On top of the rules sits the learned action model: `action-model.json` (from `train.py --publish`) read by
+  `action-features.js` / `action-model.js` / `action-watch.js`. It tags each person «Хэвийн» or «Сэжигтэй · AI NN%»
+  and adds points to the suspicion score (`docs/specs/suspicion-score.md`); the place (халаас / өвөр / уут) still
+  comes from the body zones. Suspicious moments are kept as short clips (`event-clips.js`). The page installs as
+  an app (PWA: `manifest.webmanifest`, `sw.js` served at `/sw.js` by a rewrite in `landing/next.config.ts`).
 - `services/vision/`: Python service for an old laptop or mini PC next to the shop's DVR (most shops have no PC), reading RTSP from the DVR. RF-DETR Nano on OpenVINO (no torch at runtime),
   ByteTrack, shelf `PolygonZone`, optional face watchlist (`faces.py`, `--watchlist`).
   Cloud option (no box in the shop): the DVR registers to our server over ISUP 5.0 (gateway not written yet, needs
   Hikvision's TPP SDK) and drops event clips in `inbox/`; `clip_worker.py` runs `detect.py --clip-start` on each,
   deletes clips with nothing suspicious, keeps the rest `--keep-days` 30; `dashboard.py` is the owner's page.
   `alerts.py` sends Telegram when `TELEGRAM_BOT_TOKEN`/`TELEGRAM_CHAT_ID` are set, popup only on a PC with a screen.
+  Action model: `train.py` (labelled clips → model), `action_features.py` / `action_model.py` / `action_watch.py`
+  (the same maths as the browser's `action-*.js`; `make_fixture.py` writes the test fixture both sides check),
+  `fetch_public.py` (public dataset → `data/public/`), `web_clip.py` (clip → WebM a browser can play),
+  `labels.py` (the «Хэвийн» / «Сэжигтэй» tags of `detect.py --show`). Windows: `windows/install.bat`, `run.bat`,
+  `show.bat` (picture with the tags); a camera address of `0` is the PC's own webcam.
 - `tools/`: `replay.mjs` (replay a demo recording), `score.mjs` (alerts vs marks).
 
 ## Checks (run before saying a task is done)
@@ -27,8 +37,10 @@ decisions live here and in PRs. Update this file in the PR that changes a decisi
 ```bash
 node --test landing/demo/*.test.js landing/shelf/*.test.js tools/*.test.mjs
 (cd landing && npm run lint && npm run build)
-cd services/vision && .venv/bin/python -m unittest test_faces test_detect
+cd services/vision && .venv/bin/python -m unittest test_faces test_detect test_rules test_actions test_cloud test_action_model test_train
 ```
+
+On Windows the Python is `.venv/Scripts/python` (Git Bash) and `data/` is a plain folder unless you link it.
 
 ## Shared data: `data/` is the Google Drive folder `smart-store-data`
 
@@ -43,9 +55,12 @@ DRIVE="$(ls -d ~/Library/CloudStorage/GoogleDrive-*/My\ Drive/smart-store-data |
 ln -s "$DRIVE" data
 ```
 
-- `data/samples/`: clips. `data/out/`: outputs of scripts.
+- `data/samples/`: clips. `data/out/`: outputs of scripts (`data/out/poses/`: the trainer's pose cache).
+- `data/public/<name>/`: datasets with an open licence (`clips/` + `labels.csv`), fetched by `fetch_public.py`.
+  `data/models/actions.json`: the action model from `train.py`.
 - `data/labels.csv`: one row per labelled event, seconds from clip start:
-  `file,start_s,end_s,label,note`. Labels: `pocket`, `chest`, `bag`, `normal`, `walkout`.
+  `file,start_s,end_s,label,note`. Labels: `pocket`, `chest`, `bag`, `normal`, `walkout`; `unsure` = not used.
+  Only labelled rows are scored; mark the theft tightly (the seconds the item goes away), not the whole visit.
 - Never send footage, face crops or watchlist photos to outside services (Gemini, web tools).
 
 ## Measure a clip
@@ -77,6 +92,50 @@ Prints people per frame, track ids, ms per frame and tracks with a usable face. 
 - Training plan: actions (pocket, chest, bag) are learnt from pose sequences, not from RF-DETR boxes. Staged
   recordings are fine: 50-100 per action, 5+ people, plus many `normal` clips. RF-DETR fine-tuning, if ever
   needed, runs on Colab (8 GB Macs are too small).
+
+## Action model (2026-12-14)
+
+Idea taken from a public YOLO11-pose + XGBoost tutorial (`docs/research/open-source.md`), nothing copied: a learned
+classifier on pose numbers, next to the zone rules. Boosted trees (XGBoost, train time only) on 137 numbers of a
+1.5 s pose window (10 poses a second, measured from the hips in torso lengths, so place and size in the frame do
+not matter), two classes `normal` / `suspicious`, saved as plain JSON and read with numpy (`action_model.py`) and
+plain JS (`action-model.js`). Alert = 3 windows in a row above the bar, then 5 s rest. Both sides give the same
+numbers on `landing/demo/action-fixture.json` (rewrite it with `make_fixture.py` after changing features, model or
+watcher code).
+
+```bash
+cd services/vision
+.venv/bin/python fetch_public.py            # once: the public clips -> data/public/mnnit-shoplifting/
+.venv/bin/python train.py --publish         # data/models/actions.json (every dataset) + landing/demo/action-model.json
+```
+
+- Data: MNNIT Shoplifting 2022 (CC BY 4.0, credit in `docs/licenses.md`), 90 normal + 92 theft clips staged in a
+  lab, plus the team's 21 internet shop clips in `data/samples/` (18 with a theft; no licence, so they stay in
+  `data/models/actions.json`). `--publish` trains the demo's model, the one model file in git, on `data/public/`
+  only. On the Drive, `samples (1)/drive_N.mp4` are the same files as MNNIT `theft-NNN.mp4`.
+- Labels of the lab set: time spans marked by Narankhuu, hiding place from the team's labels (61 bag, 31 pocket).
+  Tight spans matter: the team's spans are longer (median 8.8 s against 5.4 s, often from the clip's first
+  second) and taught a model that caught 33-42 of 92 at the false-alert level where the tight spans caught 58-61.
+- Train where you serve. The browser reads poses with MediaPipe video mode on the whole frame (`frame`),
+  `detect.py` reads them inside the RF-DETR box one image at a time (`boxes`), and a model taught on one kind is
+  weak on the other. Unseen clips, 3 splits, at most 4 of 90 normal clips alerting: taught on frame -> 54 of 92 on
+  frame, 39 on boxes; taught on both -> 53 and 50. So `train.py` reads every clip both ways (`--poses`, cached in
+  `data/out/poses/`, boxes take about 20 min for 200 clips) and saves one bar per reader (`alert.minProbFor`).
+  The whole service on all 182 clips with models that never saw them (RF-DETR, ByteTrack, `--rate 5`): 30 of 92
+  before, 46 of 92 after (bar 0.83; 3 and 6 of 90 normal clips alert).
+- Shipped demo model, unseen clips: browser 59 of 92 thefts at bar 0.66, `detect.py` 46 of 92 at bar 0.83, 4 of 90
+  normal clips alert (about 19 false alerts per hour of that footage). The same recipe scores 40-64 of 92
+  depending on how the clips are split, so a difference under about 8 clips means nothing. Browser and Python
+  agree: same model on 12 unseen clips, 5 of 8 thefts each, no normal clip alerting.
+- It does not carry over to shop footage yet. Internet clips: at most 1 of 18 caught, whether taught on the lab
+  set, on the 21 clips alone or on everything (adding them did not hurt the lab score: 52 against 54 of 92 over 6
+  splits).
+  The zone rules stay the main detector in a shop; the model needs our own recordings (training plan above).
+- Tried and dropped: a model that names the place (52 against 59 of 92, and taught on the lab set it called 102
+  of 121 pocket windows and 45 of 56 chest windows of the internet clips "bag"), so an alert's place comes from
+  the body zones; smoothing the box poses (no gain); slowed copies of the clips (no gain).
+- Demo score: the model alone gives 4 points when no shelf is drawn, 3 with a shelf (it then needs a reach or
+  another signal). Public clips are MPEG-4 Part 2, which browsers refuse: `web_clip.py` makes WebM copies.
 
 ## Fixed: hiding in a hoodie pocket showed as normal (theft-1)
 

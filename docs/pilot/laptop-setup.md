@@ -8,6 +8,9 @@ same router as the DVR. Later: a small mini PC instead.
 - Ask: laptop CPU and RAM (8 GB+ is best), Windows version, DVR brand and model, DVR login.
 - Copy `services/vision/` (without `.venv`) to a USB stick, plus `services/vision/models/` from the team Mac
   (built by `export_model.py`, not in git).
+- The action model needs no copying for a first run: with no `models\actions.json` the service loads the public
+  model that comes with the repo (`landing/demo/action-model.json`). A model trained on more footage
+  (`data/models/actions.json` from `train.py`) goes into that `models/` folder as `actions.json`.
 - Download the Python 3.12 Windows installer from python.org.
 
 ## At the shop
@@ -21,10 +24,14 @@ same router as the DVR. Later: a small mini PC instead.
    If none works, check the DVR menu: RTSP may need to be switched on.
 4. **Install Python 3.12** (default options).
 5. Copy the folder to e.g. `C:\smart-store\vision`, and write the working URL as one line in `camera.txt` there.
+   (To try it with no DVR, write `0`: the laptop's own webcam.)
 6. Run `windows\install.bat`. It makes `.venv`, installs the packages, then opens the camera frame:
    click the shelf corners, press Enter. That saves `zone.json`. Run it again any time; delete `zone.json` to redraw.
 7. It now runs minimised and starts at every login. Check `logs\detect.log`: lines like
-   `{"at": "...", "track": 3, "event": "enter"}` when someone stands at the shelf.
+   `{"at": "...", "track": 3, "event": "enter"}` when someone stands at the shelf, and a first line
+   `action model: ...action-model.json (alert at 0.83 x 3 windows)` when the action model is in use.
+8. To look at what it sees, run `windows\show.bat`: the camera picture with the shelf zone and a label on every
+   person, «Хэвийн» (green) or «Сэжигтэй» (red) with the model's percent. Q closes the window.
 
 `camera.txt` holds the DVR password: it stays on that laptop and never goes to git or chat.
 To stop: close the minimised window; `windows\uninstall.bat` removes it from startup.
@@ -32,4 +39,7 @@ To stop: close the minimised window; `windows\uninstall.bat` removes it from sta
 ## During the pilot
 
 - Each day, note real events (time, what happened) and compare with `logs\detect.log` (`at` is wall time).
-- Watch Task Manager: if CPU stays near 100%, lower `--rate` in `windows\run.bat` to 2-3.
+- Watch Task Manager: if CPU stays near 100%, lower `--rate` in `windows\run.bat` to 2-3. If it is still too
+  much with several people at the shelf, add `--pose-rate 5` (fewer poses for the action model, some thefts missed).
+- Model alerts are lines with `"event": "model:pocket"` (or `model:bag`, `model:chest`, `model:hide`) and a Telegram
+  message «AI загвар: бараагаа ... хийсэн байж магадгүй». `--no-actions` in `run.bat` switches the model off.

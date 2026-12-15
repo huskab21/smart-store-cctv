@@ -24,6 +24,14 @@ Per-person suspicion scoring for staff-reviewed alerts, sitting on top of the pe
 | `head_turn` | Repeated `NOSE.x` swings: `>= headTurnMinSwings` direction reversals of amplitude `>= headTurnAmpRatio * shoulderWidth` inside `headTurnWindowMs` | `+1` | Needs `NOSE` (`0`) with `visibility >= minVisibility` |
 | `crouch` | `avgHipY` drops near `avgKneeY` (`(avgKneeY - avgHipY) <= crouchHipKneeRatio * torsoHeight`) for `>= crouchDwellMs` | `+1` | Torso height from `bodyZones` (`ls/rs` to `lh/rh`) |
 | `exit_no_checkout` | `hipCentre` enters `exit` for `>= exitDwellMs` while `visitedCheckout === false` (and `sawShelfInteraction === true`) | `+3` | `visitedCheckout` latches `true` once `hipCentre` dwells in `checkout` for `>= checkoutDwellMs` |
+| `model_conceal` | The action model fires (`stepAction` in `landing/demo/action-watch.js`) while a shelf is drawn | `+3` | Not enough alone: needs `shelf_reach` or another signal, because the model cannot see the item or the shelf |
+| `model_alone` | The action model fires and no shelf is drawn | `+4` | The model is the only detector then, so it alerts on its own |
+
+The action model (added 2026-12-14) is boosted trees on 1.5 s windows of one person's pose
+(`landing/demo/action-features.js`, trained by `services/vision/train.py`, shipped as `landing/demo/action-model.json`).
+It fires after `alert.hits` windows in a row reach `alert.minProb`, then rests `alert.cooldownS`; the three values are
+stored in the model file, chosen by the trainer on clips the model never saw. A two-class model only says
+"hiding movement": the place in the log line (халаас / өвөр / уут) is the body zone a hand was in during the last 2 s.
 
 ## 3. Window, Decay, and Cooldown Rules
 
@@ -61,6 +69,8 @@ Extends `DEFAULTS` in `landing/demo/rules.js` (so `tools/replay.mjs --set key=va
 | `ptsHeadTurn` | `1` | Points for `head_turn` |
 | `ptsCrouch` | `1` | Points for `crouch` |
 | `ptsExitNoCheckout` | `3` | Points for `exit_no_checkout` |
+| `ptsModelConceal` | `3` | Points for `model_conceal` |
+| `ptsModelAlone` | `4` | Points for `model_alone` |
 
 ## 5. Event JSON Shape (`landing/demo/recorder.js`)
 
@@ -116,4 +126,5 @@ Extends `recording-<stamp>.json` (`version: 2`, while keeping `version: 1` reada
 - **Face recognition / face watchlists** (`docs/roadmap.md` marks this later/optional pending legal review under Mongolia's personal data law).
 - **Multi-person tracking / cross-camera Re-ID** (single-person `Tracker` with `PERSON_JUMP` reset for now).
 - **Automated theft accusations or POS integration** (alerts are for human staff review only).
-- **Learned sequence models** (e.g., PYSKL / ST-GCN — Phase 3 in `docs/roadmap.md`).
+- **Deep sequence models** (e.g., PYSKL / ST-GCN — Phase 3 in `docs/roadmap.md`). The boosted-tree action model above
+  is the first learned step; it adds a signal to this score and does not replace it.

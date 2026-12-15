@@ -1,8 +1,10 @@
 // Run: node --test landing/demo/*.test.js
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LM, toShelf } from './rules.js';
-import { bodyCentre, createTracks, isAnyHolding, stepTracks } from './tracks.js';
+import { DEFAULTS, LM, toShelf } from './rules.js';
+import { TRACK_DEFAULTS, bodyCentre, createTracks, isAnyHolding, stepTracks } from './tracks.js';
+import { loadModel } from './action-watch.js';
+import { FIXTURE, landmarks } from './action-fixture.test-helper.js';
 
 /** Standing person, centre x = 0.5 + shiftX, right wrist at (hx, hy). @param {number} hx @param {number} hy @param {number} shiftX */
 function person(hx, hy, shiftX = 0) {
@@ -75,4 +77,44 @@ test('at most 3 people are tracked and a freed id is reused', () => {
   const later = run([[() => four().slice(1, 3), 1600], [() => [person(0.1, 0.9, -0.45), ...four().slice(1, 3)], 100]], tracks, now);
   assert.deepEqual(later.tracks.map((t) => t.id), [1, 2, 3]);
   assert.equal(later.tracks[0].lastSeen, later.now);
+});
+
+test('without a model nobody gets an AI verdict', () => {
+  const out = stepTracks(createTracks(), [person(0.1, 0.9)], SHELF, [], 50);
+  assert.equal(out.people[0].ai, null);
+});
+
+/** The fixture's person hiding something twice (action-fixture.json), through the tracks with the fixture's model. */
+function runFixture(/** @type {import('./rules.js').Polygon | null} */ shelf) {
+  const model = loadModel(FIXTURE.model);
+  const cfg = { ...DEFAULTS, aspect: FIXTURE.watch.aspect };
+  let tracks = createTracks();
+  let hits = 0;
+  let alerts = 0;
+  let maxScore = 0;
+  let sawProb = false;
+  for (const frame of FIXTURE.watch.frames) {
+    const out = stepTracks(tracks, [/** @type {import('./rules.js').Landmark[]} */ (landmarks(frame.pose))], shelf, [], frame.t, cfg, TRACK_DEFAULTS, model);
+    tracks = out.tracks;
+    const [p] = out.people;
+    if (p.ai?.hit) hits += 1;
+    if (p.alert) alerts += 1;
+    if (typeof p.ai?.prob === 'number') sawProb = true;
+    maxScore = Math.max(maxScore, p.score);
+  }
+  return { hits, alerts, maxScore, sawProb };
+}
+
+test('with no shelf drawn a model hit alerts on its own', () => {
+  const out = runFixture(null);
+  assert.ok(out.sawProb);
+  assert.ok(out.hits >= 2);
+  assert.ok(out.alerts >= 1);
+});
+
+test('beside a drawn shelf nobody reached, model hits only raise the score to 3', () => {
+  const out = runFixture(toShelf({ x1: 0.0, y1: 0.0, x2: 0.08, y2: 0.08 }));
+  assert.ok(out.hits >= 2);
+  assert.equal(out.alerts, 0);
+  assert.equal(out.maxScore, 3);
 });

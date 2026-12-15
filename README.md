@@ -40,7 +40,7 @@ MVP: empty-shelf alerts only. The app takes a few snapshots, never continuous vi
 
 | Хуудас | Юу хийдэг | Код |
 |---|---|---|
-| https://smart-store-cctv.vercel.app/demo/ | Бараа аваад халаас, өвөр, уутанд хийхийг биеийн цэгээр (MediaPipe pose) таньж, дүрэм ба оноогоор дохио өгнө. Бичлэг хийж JSON татаж болно. | `landing/demo/` |
+| https://smart-store-cctv.vercel.app/demo/ | Бараа аваад халаас, өвөр, уутанд хийхийг биеийн цэгээр (MediaPipe pose) таньж, дүрэм, сургасан AI загвар ба оноогоор дохио өгнө. Хүн бүр дээр «Хэвийн» / «Сэжигтэй» шошго гарна. Бичлэг хийж JSON татаж болно. Chrome / Edge дээр «Апп болгож суулгах» товчоор Windows-д суулгана. | `landing/demo/` |
 | https://smart-store-cctv.vercel.app/shelf/ | Тавиурын давхар бүрийг дүүрэн үеийн зурагтай харьцуулж, хоосорсон эсэхийг тэмдэглэнэ. | `landing/shelf/` |
 
 Шалгах:

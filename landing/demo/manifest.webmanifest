@@ -1,0 +1,19 @@
+{
+  "name": "СмартКам: сэжигтэй үйлдэл, хоосон тавиур",
+  "short_name": "СмартКам",
+  "description": "Дэлгүүрийн камер дээр сэжигтэй үйлдэл болон хоосорсон тавиурыг таньдаг туршилтын апп. Видео төхөөрөмжөөс гарахгүй.",
+  "lang": "mn",
+  "start_url": "./",
+  "scope": "../",
+  "display": "standalone",
+  "background_color": "#0f1115",
+  "theme_color": "#0f1115",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ],
+  "shortcuts": [
+    { "name": "Сэжигтэй үйлдэл", "url": "./" },
+    { "name": "Хоосон тавиур шалгах", "url": "../shelf/" }
+  ]
+}

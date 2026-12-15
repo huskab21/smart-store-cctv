@@ -23,6 +23,18 @@ export function eventText(side, event) {
   return { text: texts[event.type], isSuspicious: false };
 }
 
+/** One line for a hit of the action model; the place comes from the body zones (халаас / өвөр / уут). @param {import('./action-watch.js').ActionHit} hit */
+export function modelText(hit) {
+  return `AI загвар: нуух хөдөлгөөн${hit.place ? ` · ${PLACE_NAME[hit.place]}` : ''} (${Math.round(hit.prob * 100)}%)`;
+}
+
+/** Logged once when the trained model is in use, so it is clear the page is not on the rules alone. @param {{trained: string}} model */
+export function modelReadyText(model) {
+  return `AI загвар бэлэн${model.trained ? ` (сургасан: ${model.trained})` : ''}`;
+}
+
+export const MODEL_FAILED_TEXT = 'AI загвар ачаалагдсангүй: зөвхөн дүрмээр ажиллана';
+
 const CONFIRM_TEXT = {
   confirmed: { text: 'Тавиур шалгалт: тавиураас бараа дутсан нь харагдлаа, дохио батлагдлаа', isSuspicious: true },
   not_confirmed: { text: 'Тавиур шалгалт: тавиур өөрчлөгдөөгүй, бараа буцааж тавьсан эсвэл юу ч аваагүй байж магадгүй', isSuspicious: false },

@@ -3,7 +3,7 @@
 
 /**
  * @typedef {import('./rules.js').RuleEvent} RuleEvent
- * @typedef {'shelf_reach'|'shelf_to_conceal'|'shelf_loiter'|'head_turn'|'crouch'|'exit_no_checkout'} Signal
+ * @typedef {'shelf_reach'|'shelf_to_conceal'|'shelf_loiter'|'head_turn'|'crouch'|'exit_no_checkout'|'model_conceal'|'model_alone'} Signal
  * @typedef {{signal: Signal, points: number, t: number}} Entry
  * @typedef {{entries: Entry[], lastBySignal: Partial<Record<Signal, number>>, alertCooldownUntil: number}} ScoreState
  * @typedef {{score: number, signals: Signal[]}} ScoreAlert
@@ -20,6 +20,8 @@ export const SCORE_DEFAULTS = Object.freeze({
   ptsHeadTurn: 1,
   ptsCrouch: 1,
   ptsExitNoCheckout: 3,
+  ptsModelConceal: 3, // the action model saw a hiding movement, shelf drawn: still needs a reach to the shelf (or another signal)
+  ptsModelAlone: 4, // same with no shelf drawn: the model is the only detector, so it alerts on its own
 });
 
 /** @param {Signal} signal @param {typeof SCORE_DEFAULTS} cfg @returns {number} */
@@ -31,6 +33,8 @@ function pointsFor(signal, cfg) {
     head_turn: cfg.ptsHeadTurn,
     crouch: cfg.ptsCrouch,
     exit_no_checkout: cfg.ptsExitNoCheckout,
+    model_conceal: cfg.ptsModelConceal,
+    model_alone: cfg.ptsModelAlone,
   };
   return table[signal];
 }

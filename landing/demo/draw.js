@@ -7,7 +7,8 @@
  * @typedef {import('./rules.js').Point} Point
  * @typedef {import('./rules.js').Polygon} Polygon
  * @typedef {{point: Point | null, isHolding: boolean}} HandView
- * @typedef {{lms: Landmark[] | null, body: BodyZones | null, hands: HandView[], label: string, isSuspicious: boolean}} PersonView
+ * @typedef {{lms: Landmark[] | null, body: BodyZones | null, hands: HandView[], label: string, isSuspicious: boolean, note?: string}} PersonView
+ *   label goes before the status word, note (the action model's «AI 87%») after it
  * @typedef {{shelf: Polygon | null, bags: Rect[], draft: Rect | Point[] | null, people: PersonView[]}} Scene
  */
 
@@ -146,7 +147,7 @@ function drawStatusBox(ctx, lms, person) {
   ctx.strokeStyle = color;
   ctx.lineWidth *= 1.5;
   ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
-  const text = (person.label ? `${person.label} · ` : '') + (person.isSuspicious ? 'Сэжигтэй' : 'Хэвийн');
+  const text = (person.label ? `${person.label} · ` : '') + (person.isSuspicious ? 'Сэжигтэй' : 'Хэвийн') + (person.note ? ` · ${person.note}` : '');
   const tagH = w / 28;
   const tagY = Math.max(0, y1 - tagH);
   ctx.fillStyle = color;

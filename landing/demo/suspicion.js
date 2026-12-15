@@ -1,4 +1,4 @@
-// One person's suspicion score per frame: body signals + head turns + hand rule events -> score.
+// One person's suspicion score per frame: body signals + head turns + hand rule events + action model -> score.
 // Shared by the browser demo (main.js) and tools/replay.mjs so both score the same way. Pure: no DOM.
 import { createBodyState, stepBody } from './body-signals.js';
 import { createHeadState, stepHead } from './head-turn.js';
@@ -25,9 +25,10 @@ export function createSuspicion() {
 /**
  * @param {SuspicionState} state @param {Landmark[] | null} lms @param {Polygon | null} shelf
  * @param {RuleEvent[]} ruleEvents hand events from stepFrame this frame @param {number} now
+ * @param {boolean} [isModelHit] the action model fired for this person this frame (action-watch.js)
  * @returns {{state: SuspicionState, score: number, signals: Signal[], alert: ScoreAlert | null}}
  */
-export function stepSuspicion(state, lms, shelf, ruleEvents, now) {
+export function stepSuspicion(state, lms, shelf, ruleEvents, now, isModelHit = false) {
   const bodyStep = stepBody(state.body, lms, shelf, now);
   const headStep = stepHead(state.head, lms, now);
   /** @type {Signal[]} */
@@ -37,6 +38,7 @@ export function stepSuspicion(state, lms, shelf, ruleEvents, now) {
     const signal = signalFromEvent(event);
     if (signal) signals.push(signal);
   }
+  if (isModelHit) signals.push(shelf ? 'model_conceal' : 'model_alone');
   const scored = stepScore(state.score, signals, now);
   return {
     state: { body: bodyStep.state, head: headStep.state, score: scored.state },

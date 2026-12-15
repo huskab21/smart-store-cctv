@@ -1,9 +1,10 @@
 // Several people in one frame: each detected pose is matched to a track by its body centre, and
-// every track keeps its own hand tracker and suspicion score. Shared by main.js and tools/replay.mjs.
+// every track keeps its own hand tracker, suspicion score and action-model window. Shared by main.js and tools/replay.mjs.
 // Pure: no DOM, no MediaPipe.
 import { DEFAULTS, LM } from './rules.js';
 import { SIDES, createTracker, stepFrame } from './pipeline.js';
 import { createSuspicion, stepSuspicion } from './suspicion.js';
+import { createAction, stepAction } from './action-watch.js';
 
 /**
  * @typedef {import('./rules.js').Landmark} Landmark
@@ -16,9 +17,13 @@ import { createSuspicion, stepSuspicion } from './suspicion.js';
  * @typedef {import('./pipeline.js').SideEvent} SideEvent
  * @typedef {import('./suspicion.js').SuspicionState} SuspicionState
  * @typedef {import('./score.js').ScoreAlert} ScoreAlert
- * @typedef {{id: number, tracker: Tracker, suspicion: SuspicionState, centre: Point, lastSeen: number}} Track
+ * @typedef {import('./action-watch.js').ActionState} ActionState
+ * @typedef {import('./action-watch.js').ActionHit} ActionHit
+ * @typedef {import('./action-model.js').ActionModel} ActionModel
+ * @typedef {{id: number, tracker: Tracker, suspicion: SuspicionState, action: ActionState, centre: Point, lastSeen: number}} Track
+ * @typedef {{prob: number | null, hit: ActionHit | null}} AiStep the action model's view: chance of "not normal", and a hit when it fires
  * @typedef {{id: number, lms: Landmark[] | null, body: BodyZones | null, views: HandView[], events: SideEvent[],
- *            score: number, alert: ScoreAlert | null}} PersonStep
+ *            score: number, alert: ScoreAlert | null, ai: AiStep | null}} PersonStep ai is null when no model is loaded
  */
 
 export const TRACK_DEFAULTS = Object.freeze({
@@ -80,14 +85,17 @@ function freeId(used) {
 
 /**
  * @param {Track} t @param {Landmark[] | null} lms @param {Point | null} centre @param {Polygon | null} shelf
- * @param {Rect[]} bags @param {number} now @param {typeof DEFAULTS} cfg @returns {{track: Track, person: PersonStep}}
+ * @param {Rect[]} bags @param {number} now @param {typeof DEFAULTS} cfg @param {ActionModel | null} model
+ * @returns {{track: Track, person: PersonStep}}
  */
-function stepTrack(t, lms, centre, shelf, bags, now, cfg) {
+function stepTrack(t, lms, centre, shelf, bags, now, cfg, model) {
   const frame = stepFrame(t.tracker, lms, shelf, bags, now, cfg);
-  const scored = stepSuspicion(t.suspicion, lms, shelf, frame.events.map((e) => e.event), now);
+  const acted = model ? stepAction(t.action, lms, frame.views.map((v) => v.zone), now, cfg.aspect, model) : null;
+  const scored = stepSuspicion(t.suspicion, lms, shelf, frame.events.map((e) => e.event), now, !!acted?.fired);
   return {
-    track: { ...t, tracker: frame.tracker, suspicion: scored.state, centre: centre ?? t.centre, lastSeen: lms ? now : t.lastSeen },
-    person: { id: t.id, lms, body: frame.body, views: frame.views, events: frame.events, score: scored.score, alert: scored.alert },
+    track: { ...t, tracker: frame.tracker, suspicion: scored.state, action: acted?.state ?? t.action, centre: centre ?? t.centre, lastSeen: lms ? now : t.lastSeen },
+    person: { id: t.id, lms, body: frame.body, views: frame.views, events: frame.events, score: scored.score, alert: scored.alert,
+      ai: acted ? { prob: acted.prob, hit: acted.fired } : null },
   };
 }
 
@@ -96,9 +104,10 @@ function stepTrack(t, lms, centre, shelf, bags, now, cfg) {
  * so a short detection miss does not reset their hands.
  * @param {Track[]} prev @param {Landmark[][]} poses @param {Polygon | null} shelf @param {Rect[]} bags @param {number} now
  * @param {typeof DEFAULTS} [cfg] @param {typeof TRACK_DEFAULTS} [tcfg]
+ * @param {ActionModel | null} [model] the action model (action-watch.js loadModel); without it only the rules run
  * @returns {{tracks: Track[], people: PersonStep[]}} people sorted by id
  */
-export function stepTracks(prev, poses, shelf, bags, now, cfg = DEFAULTS, tcfg = TRACK_DEFAULTS) {
+export function stepTracks(prev, poses, shelf, bags, now, cfg = DEFAULTS, tcfg = TRACK_DEFAULTS, model = null) {
   const centres = poses.map(bodyCentre);
   const byPose = match(prev, centres, tcfg.maxMove);
   /** @type {Map<number, number>} track index -> pose index */
@@ -112,11 +121,11 @@ export function stepTracks(prev, poses, shelf, bags, now, cfg = DEFAULTS, tcfg =
     if (!c || byPose.has(pi) || todo.length >= tcfg.maxPeople) return;
     const id = freeId(ids);
     ids.push(id);
-    todo.push({ track: { id, tracker: createTracker(now), suspicion: createSuspicion(), centre: c, lastSeen: now }, pi });
+    todo.push({ track: { id, tracker: createTracker(now), suspicion: createSuspicion(), action: createAction(), centre: c, lastSeen: now }, pi });
   });
 
   const steps = todo.map(({ track, pi }) =>
-    stepTrack(track, pi === null ? null : poses[pi], pi === null ? null : centres[pi], shelf, bags, now, cfg),
+    stepTrack(track, pi === null ? null : poses[pi], pi === null ? null : centres[pi], shelf, bags, now, cfg, model),
   );
   steps.sort((a, b) => a.track.id - b.track.id);
   return { tracks: steps.map((s) => s.track), people: steps.map((s) => s.person) };

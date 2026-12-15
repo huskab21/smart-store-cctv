@@ -44,6 +44,17 @@ export async function loadVision() {
     models = await createModels('CPU'); // some phones have no WebGL2 GPU delegate
   }
   const { pose, objects } = models;
+  // A model's first run prepares it for the GPU and can take seconds. Do that now on an empty picture, or the
+  // start of a video file is lost (and the bag model would freeze the page at the first picked item).
+  const blank = document.createElement('canvas');
+  blank.width = blank.height = 64;
+  blank.getContext('2d')?.fillRect(0, 0, 64, 64);
+  try {
+    pose.detectForVideo(blank, performance.now());
+    objects.detectForVideo(blank, performance.now());
+  } catch {
+    // a model that fails here fails on real frames too, and main.js reports that
+  }
 
   return {
     detectPoses(video, ts) {
