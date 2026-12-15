@@ -156,6 +156,8 @@ def make_handler(source: str, shelves_path: Path) -> type[BaseHTTPRequestHandler
 
 
 def main() -> int:
+    for stream in (sys.stdout, sys.stderr):  # Mongolian text; a Windows console or log file is cp1252 otherwise
+        stream.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("source", help="rtsp://... of the DVR channel, or 0 for this PC's webcam")
     ap.add_argument("--shelves", type=Path, default=Path("shelves.json"))

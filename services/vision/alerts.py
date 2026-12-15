@@ -1,5 +1,6 @@
 """Tell the shop about an event: Telegram when it is set up, and a red popup with a sound on a PC with a screen."""
 
+import importlib.util
 import os
 import subprocess
 import sys
@@ -55,5 +56,5 @@ def notify(text: str, jpg: bytes = b"") -> None:
     if token and chat_id:
         # Not a daemon thread: a short cloud clip run must not exit before the message is sent.
         threading.Thread(target=send_telegram, args=(token, chat_id, text, jpg)).start()
-    if has_screen():
+    if has_screen() and importlib.util.find_spec("tkinter"):  # the installer's Python has no tkinter: Telegram only
         subprocess.Popen([sys.executable, "-c", POPUP, text])

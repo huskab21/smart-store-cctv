@@ -40,7 +40,9 @@ decisions live here and in PRs. Update this file in the PR that changes a decisi
   (`outline` points + its box `rect`; only pixels inside count, both sides), name it, pick how often to check (10 min .. 6 h, `every_min`), «Хадгалах» writes `shelves.json` + `reference.png`
   (the picture shown), «Одоо шалгах» runs the check once.
   Saved shelves stay hidden; a low one is painted red, on the page and in the Telegram photo.
-  Next: a Setup.exe with Python inside (no install-time pip) that runs `shelf.py` and has a setup shortcut.
+  Setup.exe (`windows/setup.iss`, built by CI or `windows/build-installer.ps1`): embeddable Python 3.12 with
+  `requirements-shelf.txt` wheels inside (no install, no pip), asks camera + Telegram, starts `windows/shelf-run.bat`
+  at login, desktop «Тавиур тохируулах» = `windows/shelf-setup.bat`. shelf.py restarts itself when shelves are re-saved.
 - `tools/`: `replay.mjs` (replay a demo recording), `score.mjs` (alerts vs marks).
 
 ## Checks (run before saying a task is done)

@@ -24,6 +24,7 @@ def app_files() -> list[tuple[Path, str]]:
     """(file, name in the zip): the code the installer ships."""
     files = [(p, p.name) for p in sorted(HERE.glob("*.py"))]
     files.append((HERE / "requirements.txt", "requirements.txt"))
+    files.append((HERE / "shelf_setup.html", "shelf_setup.html"))
     files += [(p, f"windows/{p.name}") for p in sorted((HERE / "windows").iterdir()) if p.is_file()]
     return [(p, name) for p, name in files if name not in SKIP]
 

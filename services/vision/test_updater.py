@@ -95,7 +95,9 @@ class MakeUpdate(unittest.TestCase):
             self.assertIn("updater.py", names)
             self.assertIn("models/actions.json", names)
             self.assertIn("windows/show.bat", names)
+            self.assertIn("shelf_setup.html", names)
             self.assertNotIn("windows/run.bat", names)
+            self.assertNotIn("windows/shelf-run.bat", names)
 
 
 if __name__ == "__main__":
