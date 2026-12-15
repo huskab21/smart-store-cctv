@@ -67,6 +67,8 @@ end;
 function NextButtonClick(CurPageID: Integer): Boolean;
 begin
   Result := True;
+  if WizardSilent then
+    Exit;  // Inno calls this in a silent install too, where a message box would wait forever
   if (CurPageID = CameraPage.ID) and (Trim(CameraPage.Values[0]) = '') then
   begin
     MsgBox('RTSP хаяг эсвэл 0 оруулна уу.', mbError, MB_OK);
