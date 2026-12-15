@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 
 from alerts import photo_form
+import shelf
 from shelf import alert_text, load_shelves, photo, to_alert
 from shelf_check import GRAB_HEIGHT, GRAB_WIDTH, check_zone, grab_gray
 import shelf_setup
@@ -80,6 +81,24 @@ class LoadTest(unittest.TestCase):
         good = {"name": "Талх", "rect": {"x1": 0, "y1": 0, "x2": 0.5, "y2": 0.5}}
         path.write_text(json.dumps({"shelves": [good, {"name": "no rect"}, {"rect": good["rect"]}]}), encoding="utf-8")
         self.assertEqual(load_shelves(path), [good])
+
+
+class SnapshotTest(unittest.TestCase):
+    def test_skips_a_webcams_dark_start(self):
+        frames = [np.full((4, 4, 3), v, np.uint8) for v in [2] * 50 + [140] * 20]
+
+        class Cap:
+            def read(self):
+                return (True, frames.pop(0)) if frames else (False, None)
+
+            def release(self):
+                pass
+
+        original = shelf.open_source
+        shelf.open_source = lambda _source: Cap()
+        self.addCleanup(setattr, shelf, "open_source", original)
+        self.assertEqual(shelf.snapshot("0").mean(), 140)
+        self.assertEqual(len(frames), 10)  # stopped after 10 lit frames
 
 
 class SetupTest(unittest.TestCase):

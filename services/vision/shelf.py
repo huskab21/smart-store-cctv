@@ -27,19 +27,27 @@ from shelf_check import LOW, check_zone, crop_43, grab_gray
 
 os.environ.setdefault("OPENCV_FFMPEG_CAPTURE_OPTIONS", "rtsp_transport;tcp")  # DVRs over UDP smear frames
 DARK = 35  # mean brightness under this: lights off, shop closed, nothing to judge
-READS = 10  # frames read per snapshot: a webcam starts dark, an RTSP stream needs a keyframe
+READS = 10  # good frames per snapshot: an RTSP stream needs a keyframe, exposure needs a moment to settle
+WARMUP_S = 5  # a laptop webcam gives near-black frames for ~3 s after it opens; a shop that is dark gives up here
+MAX_READS = 300  # a dead stream fails each read at once: stop spinning
 STATUS_TEXT = {"low": "дуусч байна", "maybe_empty": "хоосон байж магадгүй"}
 
 
 def snapshot(source: str) -> np.ndarray | None:
-    """One fresh frame. The stream is opened and closed each time, so no old buffered frame is ever read."""
+    """One fresh frame. The stream is opened and closed each time, so no old buffered frame is ever read.
+    Reads until READS frames came out not dark (or WARMUP_S passed), so a webcam's black start is skipped."""
     cap = open_source(source)
     frame = None
+    lit = 0
+    deadline = time.monotonic() + WARMUP_S
     try:
-        for _ in range(READS):
+        for _ in range(MAX_READS):
             ok, img = cap.read()
             if ok and img is not None:
                 frame = img
+                lit += int(img.mean() >= DARK)
+            if lit >= READS or time.monotonic() > deadline:
+                break
     finally:
         cap.release()
     return frame
