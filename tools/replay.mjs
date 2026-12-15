@@ -1,12 +1,17 @@
 #!/usr/bin/env node
 // Replays a demo recording (recording-*.json) through the same rules as the browser.
 // Usage: node tools/replay.mjs recording.json [--set concealDwellMs=500 --set cooldownMs=2000] [--quiet]
+//        [--model actions.json | --no-model]
+// The action model is the demo's own landing/demo/action-model.json unless --model names another or --no-model
+// turns it off; its hits feed the suspicion score like in the browser.
 // If the recording has marks («Тэмдэглэх» taps), it also prints recall and false alarms per hour.
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { DEFAULTS, toShelf } from '../landing/demo/rules.js';
 import { unpackLandmarks } from '../landing/demo/pipeline.js';
 import { NOSE } from '../landing/demo/head-turn.js';
-import { createTracks, stepTracks } from '../landing/demo/tracks.js';
+import { TRACK_DEFAULTS, createTracks, stepTracks } from '../landing/demo/tracks.js';
+import { loadModel } from '../landing/demo/action-watch.js';
 import { MARK_WINDOW, scoreAlerts } from './score.mjs';
 
 /**
@@ -18,9 +23,12 @@ import { MARK_WINDOW, scoreAlerts } from './score.mjs';
  * @typedef {{t: number, side: string, type: string, place?: string, who?: number}} EventRow
  * @typedef {{t: number, shelf: Polygon | null, bag: Rect | null}} ZoneRow
  * @typedef {{version: number, cfg?: {aspect?: unknown}, zones: ZoneRow[], marks?: {t: number}[], events: EventRow[], frames: FrameRow[]}} Recording
+ * @typedef {{t: number, who: number, prob: number, place: string | null}} ModelHit
+ * @typedef {import('../landing/demo/action-model.js').ActionModel} ActionModel
  */
 
 const MATCH_MS = 1000; // a replayed alert within this time of a recorded one counts as the same alert
+const DEMO_MODEL = fileURLToPath(new URL('../landing/demo/action-model.json', import.meta.url));
 
 /** @param {string} msg @returns {never} */
 function fail(msg) {
@@ -61,9 +69,13 @@ function parseArgs(args) {
   const overrides = {};
   let file = '';
   let quiet = false;
+  /** @type {string | null} */
+  let model = existsSync(DEMO_MODEL) ? DEMO_MODEL : null;
   for (let i = 0; i < args.length; i += 1) {
     const a = args[i];
     if (a === '--quiet') quiet = true;
+    else if (a === '--no-model') model = null;
+    else if (a === '--model') model = args[++i] ?? fail('--model needs a file.');
     else if (a === '--set') {
       const [key, value] = (args[++i] ?? '').split('=');
       if (!(key in DEFAULTS)) fail(`Unknown setting "${key}". Known: ${Object.keys(DEFAULTS).join(', ')}`);
@@ -72,8 +84,8 @@ function parseArgs(args) {
       overrides[key] = n;
     } else file = a;
   }
-  if (!file) fail('Usage: node tools/replay.mjs recording.json [--set key=value ...] [--quiet]');
-  return { file, overrides, quiet };
+  if (!file) fail('Usage: node tools/replay.mjs recording.json [--set key=value ...] [--quiet] [--model actions.json | --no-model]');
+  return { file, overrides, quiet, model };
 }
 
 /** @param {number} ms */
@@ -95,31 +107,43 @@ function framePoses(frame) {
   return [...first, ...(frame.ps ?? [])].map(poseFromRow);
 }
 
+/** @param {string} path @returns {ActionModel} */
+function readModel(path) {
+  try {
+    return loadModel(JSON.parse(readFileSync(path, 'utf8')));
+  } catch (err) {
+    return fail(`Could not use the action model ${path}: ${err instanceof Error ? err.message : err}`);
+  }
+}
+
 /**
- * @param {Recording} rec @param {typeof DEFAULTS} cfg
- * @returns {{events: EventRow[], scoreAlertTimes: number[]}} rule events and suspicion-score alert times
+ * @param {Recording} rec @param {typeof DEFAULTS} cfg @param {ActionModel | null} model
+ * @returns {{events: EventRow[], scoreAlertTimes: number[], modelHits: ModelHit[]}} rule events, suspicion-score alert times, action model hits
  */
-function replay(rec, cfg) {
+function replay(rec, cfg, model) {
   let tracks = createTracks();
   let zoneIdx = 0;
   /** @type {EventRow[]} */
   const out = [];
   /** @type {number[]} */
   const scoreAlertTimes = [];
+  /** @type {ModelHit[]} */
+  const modelHits = [];
   for (const frame of rec.frames) {
     while (zoneIdx + 1 < rec.zones.length && rec.zones[zoneIdx + 1].t <= frame.t) zoneIdx += 1;
     const zone = rec.zones[zoneIdx] ?? { shelf: null, bag: null };
     const bags = [...(zone.bag ? [zone.bag] : []), ...(frame.b ?? [])];
-    const step = stepTracks(tracks, framePoses(frame), zone.shelf, bags, frame.t, cfg);
+    const step = stepTracks(tracks, framePoses(frame), zone.shelf, bags, frame.t, cfg, TRACK_DEFAULTS, model);
     tracks = step.tracks;
     for (const person of step.people) {
       for (const { side, event } of person.events) {
         out.push({ t: frame.t, side, type: event.type, ...(event.type === 'suspicious' ? { place: event.place } : {}), who: person.id });
       }
+      if (person.ai?.hit) modelHits.push({ t: frame.t, who: person.id, ...person.ai.hit });
       if (person.alert) scoreAlertTimes.push(frame.t);
     }
   }
-  return { events: out, scoreAlertTimes };
+  return { events: out, scoreAlertTimes, modelHits };
 }
 
 /** @param {EventRow[]} a @param {EventRow[]} b @returns {number} alerts in a with a matching alert in b */
@@ -144,19 +168,20 @@ function markLine(name, alertTimes, rec, lastT) {
   return `${name}: caught ${s.hits}, missed ${s.misses}, recall ${pct}, false alarms ${s.falseAlarms} (${perHour} per hour)`;
 }
 
-/** @param {EventRow[]} events @param {number[]} scoreAlertTimes @param {Recording} rec @param {number} lastT @returns {string[]} */
-function scoreLines(events, scoreAlertTimes, rec, lastT) {
+/** @param {EventRow[]} events @param {number[]} scoreAlertTimes @param {ModelHit[] | null} modelHits @param {Recording} rec @param {number} lastT @returns {string[]} */
+function scoreLines(events, scoreAlertTimes, modelHits, rec, lastT) {
   if (!rec.marks || rec.marks.length === 0) return ['marks: none (tap «Тэмдэглэх» while recording to measure recall)'];
   const ruleTimes = events.filter((e) => e.type === 'suspicious').map((e) => e.t);
   return [
     `marks: ${rec.marks.length} (window -${MARK_WINDOW.beforeMs / 1000} s / +${MARK_WINDOW.afterMs / 1000} s)`,
     markLine('rule alerts ', ruleTimes, rec, lastT),
     markLine('score alerts', scoreAlertTimes, rec, lastT),
+    ...(modelHits ? [markLine('model hits  ', modelHits.map((h) => h.t), rec, lastT)] : []),
   ];
 }
 
 function main() {
-  const { file, overrides, quiet } = parseArgs(process.argv.slice(2));
+  const { file, overrides, quiet, model: modelPath } = parseArgs(process.argv.slice(2));
   /** @type {unknown} */
   let raw;
   try {
@@ -168,8 +193,15 @@ function main() {
   // Older recordings have no aspect: replay them as square, like the demo did then.
   const aspect = typeof rec.cfg?.aspect === 'number' && rec.cfg.aspect > 0 ? rec.cfg.aspect : DEFAULTS.aspect;
   const cfg = { ...DEFAULTS, aspect, ...overrides };
-  const { events, scoreAlertTimes } = replay(rec, cfg);
-  if (!quiet) for (const e of events) process.stdout.write(`${clock(e.t)}  ${label(e)}\n`);
+  const model = modelPath ? readModel(modelPath) : null;
+  const { events, scoreAlertTimes, modelHits } = replay(rec, cfg, model);
+  if (!quiet) {
+    const rows = [
+      ...events.map((e) => ({ t: e.t, text: label(e) })),
+      ...modelHits.map((h) => ({ t: h.t, text: `#${h.who} model hide${h.place ? ` (${h.place})` : ''} ${Math.round(h.prob * 100)}%` })),
+    ].sort((a, b) => a.t - b.t);
+    for (const row of rows) process.stdout.write(`${clock(row.t)}  ${row.text}\n`);
+  }
 
   const lastT = rec.frames.at(-1)?.t ?? 0;
   const hours = lastT / 3_600_000;
@@ -184,7 +216,8 @@ function main() {
       `alerts now: ${alerts}${hours > 0 ? ` (${(alerts / hours).toFixed(1)} per hour)` : ''}`,
       `alerts in recording: ${recorded}, same: ${same}, new: ${alerts - same}, gone: ${recorded - same}`,
       `score alerts: ${scoreAlertTimes.length}${hours > 0 ? ` (${(scoreAlertTimes.length / hours).toFixed(1)} per hour)` : ''}`,
-      ...scoreLines(events, scoreAlertTimes, rec, lastT),
+      model ? `action model: ${modelHits.length} hits (alert bar ${model.alert.minProb} x ${model.alert.hits} windows${model.trained ? `, trained ${model.trained}` : ''})` : 'action model: off',
+      ...scoreLines(events, scoreAlertTimes, model ? modelHits : null, rec, lastT),
       '',
     ].join('\n'),
   );

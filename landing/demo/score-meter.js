@@ -10,11 +10,13 @@ const SIGNAL_TEXT = {
   head_turn: 'эргэн тойрноо харсан',
   crouch: 'бөхийсөн',
   exit_no_checkout: 'кассаар ороогүй гарсан',
+  model_conceal: 'AI загвар нуух хөдөлгөөн харсан',
+  model_alone: 'AI загвар нуух хөдөлгөөн харсан',
 };
 
 /** @param {ScoreAlert} alert @returns {string} */
 export function scoreAlertText(alert) {
-  return `Сэжгийн оноо ${alert.score}: ${alert.signals.map((s) => SIGNAL_TEXT[s]).join(', ')}`;
+  return `Сэжгийн оноо ${alert.score}: ${[...new Set(alert.signals.map((s) => SIGNAL_TEXT[s]))].join(', ')}`;
 }
 
 /** @param {HTMLElement} el @param {number} threshold */

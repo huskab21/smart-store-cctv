@@ -27,13 +27,15 @@ function createFrameGrab(video) {
 
 /**
  * @param {HTMLVideoElement} video
- * @returns {(input: Omit<ConfirmInput, 'suspect'>, events: SideEvent[]) => {text: string, isSuspicious: boolean} | null}
+ * @returns {(input: Omit<ConfirmInput, 'suspect'>, events: SideEvent[], modelAlert?: import('./action-watch.js').ActionHit | null) =>
+ *   {text: string, isSuspicious: boolean} | null} modelAlert: an alert the action model set off is checked against the shelf too
  */
 export function createShelfWatch(video) {
   const grab = createFrameGrab(video);
   let state = createConfirm();
-  return (input, events) => {
-    let suspect = null;
+  return (input, events, modelAlert = null) => {
+    /** @type {import('./shelf-confirm.js').Suspect | null} */
+    let suspect = modelAlert ? { side: 'right', place: modelAlert.place ?? 'pocket' } : null; // the model names no hand; the check needs none
     for (const { side, event } of events) if (event.type === 'suspicious') suspect = { side, place: event.place };
     const out = stepConfirm(state, { ...input, suspect }, grab);
     state = out.state;

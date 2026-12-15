@@ -38,3 +38,14 @@ test('events that are not signals add nothing', () => {
   assert.equal(out.score, 0);
   assert.deepEqual(out.signals, []);
 });
+
+test('a model hit is model_alone with no shelf, model_conceal beside one', () => {
+  const alone = stepSuspicion(createSuspicion(), pose(0), null, [], 0, true);
+  assert.deepEqual(alone.signals, ['model_alone']);
+  assert.deepEqual(alone.alert, { score: 4, signals: ['model_alone'] });
+  const shelf = [{ x: 0.7, y: 0.2 }, { x: 0.95, y: 0.2 }, { x: 0.95, y: 0.5 }];
+  const beside = stepSuspicion(createSuspicion(), pose(0), shelf, [], 0, true);
+  assert.deepEqual(beside.signals, ['model_conceal']);
+  assert.equal(beside.score, 3);
+  assert.equal(beside.alert, null);
+});

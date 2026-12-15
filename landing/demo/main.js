@@ -1,9 +1,10 @@
 // Phone-camera demo: pick from shelf -> hand to pocket / chest / bag => SUSPICIOUS.
+// Two detectors feed one suspicion score: the zone rules (rules.js) and the trained action model (action-watch.js).
 import { DEFAULTS } from './rules.js';
-import { createTracks, isAnyHolding, stepTracks } from './tracks.js';
+import { TRACK_DEFAULTS, createTracks, isAnyHolding, stepTracks } from './tracks.js';
 import { addLog, createStatus, createZoneDrawer, loadZones, saveZones, snapshot } from './ui.js';
 import { drawScene } from './draw.js';
-import { eventText } from './messages.js';
+import { MODEL_FAILED_TEXT, eventText, modelReadyText, modelText } from './messages.js';
 import { createShelfWatch } from './shelf-watch.js';
 import { createRecorder } from './recorder.js';
 import { cameraError, openCamera } from './camera.js';
@@ -11,6 +12,7 @@ import { ALERT_THRESHOLD } from './suspicion.js';
 import { createScoreMeter, scoreAlertText } from './score-meter.js';
 import { createSuspects } from './suspects.js';
 import { createEventClips } from './clip-view.js';
+import { loadModel } from './action-watch.js';
 
 /** @typedef {import('./rules.js').Rect} Rect @typedef {import('./rules.js').Landmark} Landmark @typedef {import('./rules.js').RuleEvent} RuleEvent */
 
@@ -54,6 +56,16 @@ const suspects = createSuspects({ button: suspectBtn, video, canvas, log, status
 let autoBags = [];
 let bagsSeenAt = 0;
 let frameNo = 0, lastTs = -1;
+/** Trained on labelled clips by services/vision/train.py. @type {import('./action-model.js').ActionModel | null} */
+let actionModel = null;
+fetch('action-model.json')
+  .then((res) => (res.ok ? res.json() : null))
+  .then((spec) => {
+    if (!spec) return; // no model file: the rules work without it
+    actionModel = loadModel(spec);
+    addLog(log, modelReadyText(actionModel), false, null);
+  })
+  .catch(() => addLog(log, MODEL_FAILED_TEXT, false, null)); // offline, or a file made for other features
 
 /** @param {typeof zones} next */
 function setZones(next) {
@@ -136,19 +148,22 @@ function loop(vision) {
     if (now - bagsSeenAt > BAG_HOLD_MS) autoBags = [];
     const bags = zones.bag ? [zones.bag, ...autoBags] : autoBags;
 
-    const out = stepTracks(tracks, poses, zones.shelf, bags, now, rules);
+    const out = stepTracks(tracks, poses, zones.shelf, bags, now, rules, TRACK_DEFAULTS, actionModel);
     tracks = out.tracks;
     const { people } = out;
     recorder.addFrame(now, poses, autoBags);
     const tagOf = (/** @type {number} */ id) => (people.length > 1 ? `Хүн ${id} · ` : '');
     for (const p of people) {
       for (const { side, event } of p.events) report(side, event, now, p.id, tagOf(p.id));
+      if (p.ai?.hit) addLog(log, tagOf(p.id) + modelText(p.ai.hit), false, null); // turns red below only if the score agrees
       if (p.alert) {
         const text = tagOf(p.id) + scoreAlertText(p.alert);
+        if (p.ai?.hit) status.suspicious(text, now); // an alert the model set off has no rule event to turn the badge red
         addLog(log, text, true, evidence(now, text));
       }
     }
-    const shelfNote = shelfWatch({ now, people: poses, shelf: zones.shelf, isHolding }, people.flatMap((p) => p.events));
+    const modelAlert = people.find((p) => p.ai?.hit && p.alert)?.ai?.hit ?? null;
+    const shelfNote = shelfWatch({ now, people: poses, shelf: zones.shelf, isHolding }, people.flatMap((p) => p.events), modelAlert);
     if (shelfNote) addLog(log, shelfNote.text, shelfNote.isSuspicious, shelfNote.isSuspicious ? evidence(now, shelfNote.text) : null);
     meter.update(Math.max(0, ...people.map((p) => p.score)));
     suspects.update(people, now);
@@ -160,7 +175,8 @@ function loop(vision) {
     const views = people.map((p) => {
       const name = suspects.nameOf(p.id);
       const label = [people.length > 1 ? `Хүн ${p.id}` : '', name ?? ''].filter(Boolean).join(' · ');
-      return { lms: p.lms, body: p.body, hands: p.views, label, isSuspicious: p.score >= ALERT_THRESHOLD || name !== null };
+      const note = p.ai && p.ai.prob !== null ? `AI ${Math.round(p.ai.prob * 100)}%` : ''; // the model's chance of "not normal" right now
+      return { lms: p.lms, body: p.body, hands: p.views, label, note, isSuspicious: p.score >= ALERT_THRESHOLD || name !== null };
     });
     drawScene(ctx, { shelf: zones.shelf, bags, draft: drawer.getDraft(), people: views });
     clips.capture(now); // after drawing, so clips show the skeleton and zones too
@@ -211,7 +227,7 @@ fileInput.addEventListener('change', () => {
   const file = fileInput.files?.[0];
   if (!file) return;
   video.src = URL.createObjectURL(file);
-  void start(() => video.play(), () => 'Видеог нээж чадсангүй. MP4 эсвэл WebM файл сонгоно уу.');
+  void start(() => video.play(), () => 'Видеог нээж чадсангүй. Browser энэ файлын кодекийг тоглуулж чадахгүй байна: H.264 MP4 эсвэл WebM файл сонгоно уу.');
 });
 // While drawing the shelf the button reads «Дуусгах»: it closes the outline, or cancels with fewer than 3 corners.
 shelfBtn.addEventListener('click', () => {

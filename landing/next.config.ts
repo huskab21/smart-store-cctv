@@ -7,6 +7,8 @@ const nextConfig: NextConfig = {
     return [
       { source: "/demo/", destination: "/demo/index.html" },
       { source: "/shelf/", destination: "/shelf/index.html" },
+      // One service worker at the root so the installed app covers /demo/ and /shelf/ (see demo/sw.js).
+      { source: "/sw.js", destination: "/demo/sw.js" },
     ];
   },
 };

@@ -18,19 +18,28 @@ import psutil
 import supervision as sv
 from trackers import ByteTrackTracker
 
+from action_watch import ActionWatch
 from alerts import notify
 from detector import MotionGate, detect_people, load_detector
 from faces import FaceWatch
+from labels import FLAG_S, annotators, person_label
 from poses import PoseFinder
 from rules import Rules, step_person
+from screen_source import open_source
 
 DEFAULT_MODEL = Path(__file__).parent / "models" / "rfdetr-nano.xml"
+# The action model, first one found: copied next to the detector (shop PC), fresh from train.py, the browser demo's.
+ROOT = Path(__file__).resolve().parents[2]
+ACTION_MODELS = (Path(__file__).parent / "models" / "actions.json", ROOT / "data" / "models" / "actions.json",
+                 ROOT / "landing" / "demo" / "action-model.json")
 # DVRs over UDP drop packets and the frames smear; TCP is slower to start but clean.
 os.environ.setdefault("OPENCV_FFMPEG_CAPTURE_OPTIONS", "rtsp_transport;tcp")
 
 
-PLACE_TEXT = {"pocket": "халаасандаа", "chest": "хувцасныхаа дотор", "bag": "цүнхэндээ"}
+PLACE_TEXT = {"pocket": "халаасандаа", "chest": "хувцасныхаа дотор", "bag": "цүнхэндээ", "walkout": "төлбөргүй гарсан"}
+HIDDEN_TEXT = "нуусан"  # the model saw a hiding movement but no hand was in a pocket / chest / bag zone
 FORGET_S = 10  # a track unseen this long loses its hand state
+ACTION_AFTER_SHELF_S = 5  # with --actions, keep reading poses this long after a person was at the shelf
 
 
 def overlaps(box: np.ndarray, area: tuple[float, float, float, float]) -> bool:
@@ -42,6 +51,21 @@ def emit(event: dict, clip_start: datetime | None = None) -> str:
     at = (clip_start + timedelta(seconds=event["t"])).strftime("%Y-%m-%d %H:%M:%S") if clip_start else time.strftime("%Y-%m-%d %H:%M:%S")
     print(json.dumps({"at": at, **event}), flush=True)
     return at
+
+
+def model_text(place: str | None, prob: float, track: int) -> str:
+    """The Telegram / popup line for an alert of the action model."""
+    did = f"{PLACE_TEXT[place]} хийсэн" if place in PLACE_TEXT else HIDDEN_TEXT
+    return f"AI загвар: бараагаа {did} байж магадгүй ({prob:.0%}, #{track})"
+
+
+def between_frames(step: int, fps: float, pose_rate: float) -> set[int]:
+    """Which of the source frames skipped between two analysed ones (1..step-1) get a pose for the action model,
+    so it sees about pose_rate poses a second whatever the camera's frame rate."""
+    if pose_rate <= 0:
+        return set()
+    poses = max(1, round(step * pose_rate / fps))  # poses per analysed frame, that frame's own included
+    return {round(step * k / poses) for k in range(1, poses)} - {0, step}
 
 
 def lower_priority() -> None:
@@ -66,7 +90,7 @@ def parse_zone(text: str, width: int, height: int) -> np.ndarray:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("source", help="rtsp://... URL or a video file path")
+    ap.add_argument("source", help="rtsp://... URL, a video file path, 0 for this PC's webcam, or screen / screen:left / screen:X,Y,W,H")
     ap.add_argument("--zone", required=True, help='shelf outline as JSON or a .json file from pick_zone.py, e.g. \'[{"x":0.2,"y":0.3},...]\'')
     ap.add_argument("--model", type=Path, default=DEFAULT_MODEL, help="OpenVINO IR from export_model.py")
     ap.add_argument("--device", default="CPU", help="OpenVINO device: CPU, GPU (Intel iGPU) or AUTO")
@@ -78,6 +102,14 @@ def main() -> int:
     ap.add_argument("--watchlist", type=Path, help="folder of face photos (<name>.jpg) to recognise")
     ap.add_argument("--clip-start", type=datetime.fromisoformat, help="DVR time of the clip's first frame, e.g. 2026-12-09T14:03:05 (cloud clips)")
     ap.add_argument("--face-match", type=float, default=0.363, help="min face similarity 0..1 (SFace authors' value) for a watchlist hit")
+    ap.add_argument("--actions", type=Path, default=next((p for p in ACTION_MODELS if p.exists()), None),
+                    help="action model from train.py: actions.json, or an older actions-<name>.joblib; alerts as model:<place>. "
+                         "Default: models/actions.json, else data/models/actions.json, else the browser demo's model")
+    ap.add_argument("--no-actions", action="store_true", help="rules only: do not load an action model")
+    ap.add_argument("--fisheye", action="store_true", help="ceiling 360° camera: unwrap the circle into upright strips first")
+    ap.add_argument("--actions-min", type=float, help="min model probability 0..1 for a model alert (default: the bar saved in the model file)")
+    ap.add_argument("--pose-rate", type=float, default=10, help="poses per second for the action model, read in each watched person's "
+                    "last box between analysed frames (the model learnt from 10 a second); 0 = only on analysed frames")
     args = ap.parse_args()
     if not args.model.exists():
         print(f"model not found: {args.model} (run export_model.py on the team PC)", file=sys.stderr)
@@ -88,8 +120,15 @@ def main() -> int:
     except (OSError, ValueError) as err:
         print(f"bad --watchlist: {err}", file=sys.stderr)
         return 1
+    try:
+        actions = ActionWatch(args.actions, args.actions_min) if args.actions and not args.no_actions else None
+    except (OSError, ValueError, ImportError) as err:
+        print(f"bad --actions: {err}", file=sys.stderr)
+        return 1
+    if actions:  # stderr: stdout carries only the JSON event lines
+        print(f"action model: {args.actions} (alert at {actions.min_prob:.2f} x {actions.hits} windows)", file=sys.stderr)
 
-    cap = cv2.VideoCapture(args.source)
+    cap = open_source(args.source, args.fisheye)
     ok, frame = cap.read()
     if not ok:
         print(f"cannot read video from {args.source}", file=sys.stderr)
@@ -109,7 +148,7 @@ def main() -> int:
     tracker = ByteTrackTracker(frame_rate=fps / step)
     # Centre, not feet: the camera looks down at the shelf, so feet rarely fall inside its outline.
     zone = sv.PolygonZone(polygon, triggering_anchors=(sv.Position.CENTER,))
-    box_annotator, label_annotator = sv.BoxAnnotator(), sv.LabelAnnotator()
+    box_annotator, label_annotator, cyrillic = annotators()
     leave_after = round(fps * 0.5)  # out of the zone this many frames => "leave"; stops flicker on the border
     detections = sv.Detections.empty()
     last_inside: dict = {}  # track id -> last frame index it was inside
@@ -122,6 +161,24 @@ def main() -> int:
     # At 5 frames/s one missed pose is 200 ms: the grace must cover at least one frame gap.
     rules = Rules(aspect=width / height, drop_grace_ms=max(200, 1500 / args.rate))
     people: dict = {}  # track id -> (hands, last seen s)
+    at_shelf_s: dict = {}  # track id -> last time (s) its box touched the shelf, for --actions
+    flagged: dict = {}  # track id -> time (s) until its label stays «Сэжигтэй» in the --show window
+    watched: dict = {}  # track id -> (box, hand zones) of the people the action model follows on this analysed frame
+    between_poses = between_frames(step, fps, args.pose_rate) if actions else set()
+    if actions:
+        actions.aspect = width / height
+
+    def ask_model(track: int, at_s: float, landmarks, zones: tuple[str, ...]) -> None:
+        hit = actions.add(track, at_s, landmarks, zones)
+        if hit:
+            flagged[track] = at_s + FLAG_S
+            at = emit({"t": at_s, "track": track, "event": f"model:{hit[0] or 'hide'}", "p": round(hit[1], 2)}, args.clip_start)
+            notify(f"{at} {model_text(hit[0], hit[1], track)}")
+
+    if args.show:
+        # Resizable and small: with a screen: source the window must not cover the captured area.
+        cv2.namedWindow("vision", cv2.WINDOW_NORMAL)
+        cv2.resizeWindow("vision", 640, max(1, round(640 * height / width)))
 
     # The loop ends when the stream drops; windows/run.bat restarts the script, which reconnects.
     while ok:
@@ -140,18 +197,32 @@ def main() -> int:
             del last_inside[track]
 
         # Pose only for people at the shelf or still holding an item: the pose model is the costly part.
+        watched = {}
         for track, box in zip(detections.tracker_id, detections.xyxy):
             track = int(track)
             hands = people.get(track, ({}, t))[0]
-            if not overlaps(box, shelf_box) and all(h.phase != "holding" for h in hands.values()):
+            if overlaps(box, shelf_box):
+                at_shelf_s[track] = t
+            recent = actions is not None and t - at_shelf_s.get(track, -1e9) <= ACTION_AFTER_SHELF_S
+            if not overlaps(box, shelf_box) and not recent and all(h.phase != "holding" for h in hands.values()):
                 continue
-            hands, events = step_person(hands, poses.find(frame, box), shelf, t * 1000, rules)
+            landmarks = poses.find(frame, box)
+            hands, events = step_person(hands, landmarks, shelf, t * 1000, rules)
             people[track] = (hands, t)
             for side, event in events:
                 at = emit({"t": t, "track": track, "event": event, "hand": side}, args.clip_start)
                 if event.startswith("suspicious:"):
+                    flagged[track] = t + FLAG_S
                     notify(f"{at} Сэжигтэй: бараагаа {PLACE_TEXT[event.split(':')[1]]} хийлээ (#{track})")
+            if actions:
+                # After the rules, so the model's alert can name the zone a hand is in (pocket / chest / bag).
+                watched[track] = (box, tuple(hand.zone for hand in hands.values()))
+                ask_model(track, t, landmarks, watched[track][1])
         people = {k: v for k, v in people.items() if t - v[1] <= FORGET_S}
+        if actions:
+            actions.forget(t, FORGET_S)
+            at_shelf_s = {k: v for k, v in at_shelf_s.items() if t - v <= FORGET_S}
+        flagged = {k: v for k, v in flagged.items() if v > t}
 
         if faces:
             for track, box in zip(detections.tracker_id, detections.xyxy.astype(int)):
@@ -169,13 +240,24 @@ def main() -> int:
 
         if args.show:
             view = sv.draw_polygon(frame.copy(), polygon, sv.Color.RED)
-            view = box_annotator.annotate(view, detections)
-            view = label_annotator.annotate(view, detections, [f"#{t}" for t in detections.tracker_id])
+            ids = [int(i) for i in detections.tracker_id]
+            colours = np.array([int(i in flagged) for i in ids], dtype=int)  # 0 normal (green), 1 suspicious (red)
+            texts = [person_label(i, i in flagged, actions.prob(i) if actions else None, cyrillic) for i in ids]
+            view = box_annotator.annotate(view, detections, custom_color_lookup=colours)
+            view = label_annotator.annotate(view, detections, texts, custom_color_lookup=colours)
             cv2.imshow("vision", view)
             if cv2.waitKey(1) & 0xFF == ord("q"):
                 break
-        for _ in range(step - 1):
-            cap.grab()  # grab() skips a frame without decoding it, so skipping is cheap
+        for skipped in range(1, step):
+            if not (watched and skipped in between_poses):
+                cap.grab()  # grab() skips a frame without decoding it, so skipping is cheap
+                continue
+            # The detector rests on these frames, but the action model learnt from 10 poses a second: read the pose
+            # again inside each watched person's last box, which is cheap next to the detector.
+            got, between = cap.read()
+            if got:
+                for track, (box, zones) in watched.items():
+                    ask_model(track, round((index + skipped) / fps, 2), poses.find(between, box), zones)
         ok, frame = cap.read()
         index += step
 

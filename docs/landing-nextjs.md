@@ -42,6 +42,19 @@ Next.js only serves static files from `public/`, so `landing/scripts/sync-demos.
 `next.config.ts` sets `trailingSlash: true` and rewrites `/demo/` and `/shelf/` to their `index.html`, so their
 relative asset paths still resolve. Edits to `demo/` or `shelf/` need a dev-server restart to be picked up.
 
+## Install as an app (2026-12-14)
+
+`/demo/` and `/shelf/` can be installed from Chrome or Edge (Windows, Android): the «Апп болгож суулгах» button
+on `/demo/`, or the install icon in the address bar. Parts: `demo/manifest.webmanifest` (name, icons, start page
+`/demo/`), `demo/sw.js` (service worker) and `demo/install.js` (registers it, shows the button).
+
+- The worker is served as `/sw.js` (a rewrite in `next.config.ts` to `/demo/sw.js`) so one worker covers both
+  pages. It only answers requests for `/demo/`, `/shelf/` and the pinned model files on the CDNs; the landing page
+  is left alone.
+- The pages' own files are fetched from the network first (a deploy shows up at the next load) and from the cache
+  when offline; the MediaPipe runtime and models are versioned, so they come from the cache once seen.
+- `sync-demos.mjs` leaves tests, test helpers and `*-fixture.json` out of `public/`.
+
 ## Checked
 
 - `npm run lint`, `npm run build`, and the existing `node --test` suite (78 tests) pass.

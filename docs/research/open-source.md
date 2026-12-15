@@ -62,5 +62,30 @@ Licences come from a first-pass check of each LICENSE / model card: reopen the f
 | [datumaro](https://github.com/open-edge-platform/datumaro) | MIT | Dataset format conversion. | Only if we fine-tune a detector |
 | [PyAV](https://github.com/PyAV-Org/PyAV) | BSD-3 (pip wheels bundle FFmpeg; check its build flags before shipping) | Not needed now: OpenCV already reads RTSP and can write alert clips. | If clip cutting without re-encoding is needed |
 
+## Checked 2026-12-14: YOLO11 pose + XGBoost «suspicious» tutorial
+
+A public tutorial project (11 files, no licence): YOLO11s-pose gives 17 body points per person, XGBoost labels the
+34 numbers of **one frame** Normal or Suspicious. We ran it locally (kept out of git: `research/yolo11-suspicious/`).
+
+Result on its own test clip, split by time: 98% on a random split, but that number is empty (neighbouring frames of
+the same people sit in both halves). On the part it never saw, a man who only shops is red because every person in
+the "suspicious" part of the video was labelled suspicious, and the woman who hides items is green while she does
+it. Cause: one label per video instead of per person and moment, and body points as absolute image positions, so it
+learns who stands where, not what they do.
+
+| Part of the tutorial | Verdict | In our system |
+|---|---|---|
+| A learned classifier on pose numbers, XGBoost | **Taken** (idea; XGBoost is Apache-2.0) | `services/vision/train.py`, `action_model.py`, `landing/demo/action-model.js` |
+| Dataset -> features -> train -> run pipeline | **Taken** (idea, rewritten) | `fetch_public.py` -> `train.py` -> `actions.json` -> `detect.py` and the demo |
+| «Normal» / «Suspicious» label on each person | **Taken**, in Mongolian: «Хэвийн» / «Сэжигтэй» | demo person tags, `detect.py --show` (`labels.py`) |
+| YOLO11 / `ultralytics` | Dropped: AGPL-3.0 | MediaPipe pose (Apache-2.0), RF-DETR for people |
+| One frame, absolute positions | Dropped | 1.5 s windows, measured from the hips in torso lengths, mirrored so both hands look alike |
+| One label per video, random train/test split | Dropped | Start and end of each theft in `labels.csv`; score on clips the model never saw |
+| `cvzone`, the blur scripts, hard-coded paths | Dropped | Not needed |
+| The code itself | Dropped: no licence, so nothing was copied | - |
+
+The model is one more signal for the suspicion score, next to the zone rules; it does not replace them
+(`docs/specs/suspicion-score.md`). Numbers: CLAUDE.md, "Action model".
+
 Open question: CLAUDE.md plans RF-DETR fine-tuning on Colab. With real shop footage that is an outside service, which
 our rule forbids: staged clips only, or train on a machine we control.

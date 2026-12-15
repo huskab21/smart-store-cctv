@@ -11,6 +11,7 @@ for (const name of ["demo", "shelf"]) {
   rmSync(dest, { recursive: true, force: true });
   cpSync(join(root, name), dest, {
     recursive: true,
-    filter: (src) => !src.endsWith(".test.js"),
+    // Tests and their data stay out of the site.
+    filter: (src) => ![".test.js", ".test-helper.js", "-fixture.json"].some((end) => src.endsWith(end)),
   });
 }

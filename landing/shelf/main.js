@@ -82,7 +82,9 @@ function refreshButtons() {
   if (autoBox.disabled && autoBox.checked) setAuto(false);
 }
 
-const drawer = createZoneDrawer(canvas, (_kind, rect) => {
+// A shelf level here is a dragged rectangle: the drawer's 'bag' mode (its 'shelf' mode taps a polygon for the demo).
+const drawer = createZoneDrawer(canvas, ({ bag: rect }) => {
+  if (!rect) return;
   zones = [...zones, rect];
   results = [...results, null];
   reference = null; // a new zone needs a new full-shelf photo
@@ -96,7 +98,8 @@ function render() {
   ctx.fillStyle = '#0b0d12';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   if (source && isReady(source)) drawCover(ctx, source, canvas.width, canvas.height);
-  drawZones(ctx, zones, results, drawer.getDraft());
+  const draft = drawer.getDraft();
+  drawZones(ctx, zones, results, Array.isArray(draft) ? null : draft);
   requestAnimationFrame(render);
 }
 
@@ -181,7 +184,7 @@ photoInput.addEventListener('change', () => {
   photoInput.value = '';
 });
 buttons.addZone.addEventListener('click', () => {
-  drawer.setMode('shelf');
+  drawer.setMode('bag');
   el('stage').classList.add('is-drawing');
   detail.textContent = 'Тавиурын нэг давхрыг чирж зурна уу.';
 });

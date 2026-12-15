@@ -43,3 +43,16 @@ test('hand events map to signals', () => {
   assert.equal(signalFromEvent({ type: 'suspicious', place: 'bag' }), 'shelf_to_conceal');
   assert.equal(signalFromEvent({ type: 'put_back' }), null);
 });
+
+test('a model hit beside a drawn shelf is 3 points: it needs a reach or another sign to alert', () => {
+  let out = stepScore(createScore(), ['model_conceal'], 0);
+  assert.equal(out.score, 3);
+  assert.equal(out.alert, null);
+  out = stepScore(out.state, ['shelf_reach'], 500);
+  assert.deepEqual(out.alert, { score: 4, signals: ['model_conceal', 'shelf_reach'] });
+});
+
+test('a model hit with no shelf drawn alerts on its own', () => {
+  const out = stepScore(createScore(), ['model_alone'], 0);
+  assert.deepEqual(out.alert, { score: 4, signals: ['model_alone'] });
+});

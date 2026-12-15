@@ -20,10 +20,12 @@ faces/
 *.mp4
 *.avi
 *.mkv
+*.webm
 *.jpg
 *.jpeg
 *.png
 !docs/**/*.png
+!landing/demo/icons/*.png
 
 # Model weights
 *.pt
@@ -43,6 +45,9 @@ services/vision/models/
 
 # Face photos of watchlisted people: biometric data, never commit
 services/vision/watchlist/
+
+# A third-party tutorial tried locally (no licence, needs AGPL ultralytics): ideas only, see docs/research/open-source.md
+research/yolo11-suspicious/
 
 # Shop laptop config (DVR login in the URL) and logs
 services/vision/camera.txt
