@@ -26,7 +26,7 @@ import psutil
 APP = Path(__file__).resolve().parent
 LATEST = "https://api.github.com/repos/huskab21/smart-store-cctv/releases/latest"
 ASSET = "vision-update.zip"
-KEEP = {"camera.txt", "zone.json", "telegram.txt", "rate.txt", "version.txt", "update_url.txt"}
+KEEP = {"camera.txt", "zone.json", "shelves.json", "reference.png", "telegram.txt", "rate.txt", "version.txt", "update_url.txt"}
 KEEP_DIRS = {".venv", "logs", "backup"}
 # shortcut: cmd reads a .bat while it runs it, so the running run.bat is never replaced; a new run.bat needs the installer.
 SKIP = {"windows/run.bat"}

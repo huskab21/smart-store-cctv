@@ -30,6 +30,13 @@ decisions live here and in PRs. Update this file in the PR that changes a decisi
   `fetch_public.py` (public dataset → `data/public/`), `web_clip.py` (clip → WebM a browser can play),
   `labels.py` (the «Хэвийн» / «Сэжигтэй» tags of `detect.py --show`). Windows: `windows/install.bat`, `run.bat`,
   `show.bat` (picture with the tags); a camera address of `0` is the PC's own webcam.
+- Empty-shelf alerts (2026-12-15: the one feature the class project finishes first): `shelf.py` takes one snapshot
+  from the DVR every 10 min (Hikvision `rtsp://USER:PASS@IP:554/Streaming/Channels/101`, or `0` = webcam), compares
+  each named zone of `shelves.json` with `reference.png` (full shelf) and sends Telegram text + photo:
+  «2. 2-р тавиур · Кока-Кола: дуусч байна (~20% үлдсэн)». Low must read twice (30 s apart), one message per shelf
+  until it is restocked, dark frames skipped. `shelf_check.py` is the same maths as `landing/shelf/shelf-diff.js`;
+  both check `landing/shelf/shelf-fixture.json` (rewrite: `SHELF_FIXTURE_WRITE=1 node --test landing/shelf/shelf-diff.test.js`).
+  Next: a localhost setup page to draw and name the shelves, then a Setup.exe with Python inside (no install-time pip).
 - `tools/`: `replay.mjs` (replay a demo recording), `score.mjs` (alerts vs marks).
 
 ## Checks (run before saying a task is done)
@@ -37,7 +44,7 @@ decisions live here and in PRs. Update this file in the PR that changes a decisi
 ```bash
 node --test landing/demo/*.test.js landing/shelf/*.test.js tools/*.test.mjs
 (cd landing && npm run lint && npm run build)
-cd services/vision && .venv/bin/python -m unittest test_faces test_detect test_rules test_actions test_cloud test_action_model test_train
+cd services/vision && .venv/bin/python -m unittest test_faces test_detect test_rules test_actions test_cloud test_action_model test_train test_updater test_shelf
 ```
 
 On Windows the Python is `.venv/Scripts/python` (Git Bash) and `data/` is a plain folder unless you link it.

@@ -19,6 +19,7 @@ export const SHELF_DEFAULTS = Object.freeze({
   emptyFill: 0.1, // «хоосон» at or below this share
   confirmChecks: 2, // auto mode alerts only after this many low checks in a row: a passer-by does not count
   minEdgeDensity: 0.02, // reference zone this plain cannot be judged
+  maxLight: 2, // the current zone's edge threshold follows its brightness, at most this factor up or down
 });
 
 /** @param {Uint8ClampedArray} rgba @param {number} width @param {number} height @returns {Gray} */
@@ -69,20 +70,33 @@ export function changedShare(ref, cur, rect, cfg = SHELF_DEFAULTS, outline = nul
   return total > 0 ? changed / total : 0;
 }
 
-/** Share of zone pixels on an edge. A stocked shelf has many edges, an empty back panel few. @param {Gray} g @param {Rect} rect @param {typeof SHELF_DEFAULTS} [cfg] */
-export function edgeDensity(g, rect, cfg = SHELF_DEFAULTS) {
+/** Share of zone pixels on an edge. A stocked shelf has many edges, an empty back panel few. @param {Gray} g @param {Rect} rect @param {typeof SHELF_DEFAULTS} [cfg] @param {number} [light] */
+export function edgeDensity(g, rect, cfg = SHELF_DEFAULTS, light = 1) {
   const b = bounds(g, rect);
-  return b ? edgesIn(g, b, cfg) : 0;
+  return b ? edgesIn(g, b, cfg, light) : 0;
 }
 
-/** @param {Gray} g @param {{x0: number, x1: number, y0: number, y1: number}} b @param {typeof SHELF_DEFAULTS} cfg */
-function edgesIn(g, b, cfg) {
+/**
+ * Current / reference brightness of the zone, clamped to [1 / maxLight, maxLight]. Dimmer light shrinks every
+ * brightness step by the same factor, so the current image's edge threshold is scaled by it.
+ * @param {Gray} ref @param {Gray} cur @param {Rect} rect @param {typeof SHELF_DEFAULTS} [cfg]
+ */
+export function lightRatio(ref, cur, rect, cfg = SHELF_DEFAULTS) {
+  const b = bounds(ref, rect);
+  if (!b) return 1;
+  const r = mean(cur, b) / Math.max(1, mean(ref, b));
+  return Math.min(cfg.maxLight, Math.max(1 / cfg.maxLight, r));
+}
+
+/** @param {Gray} g @param {{x0: number, x1: number, y0: number, y1: number}} b @param {typeof SHELF_DEFAULTS} cfg @param {number} [light] */
+function edgesIn(g, b, cfg, light = 1) {
+  const threshold = cfg.edgeThreshold * light;
   let edges = 0;
   for (let y = b.y0; y < b.y1 - 1; y++) {
     for (let x = b.x0; x < b.x1 - 1; x++) {
       const i = y * g.width + x;
       const grad = Math.abs(g.data[i + 1] - g.data[i]) + Math.abs(g.data[i + g.width] - g.data[i]);
-      if (grad > cfg.edgeThreshold) edges++;
+      if (grad > threshold) edges++;
     }
   }
   return edges / Math.max(1, (b.x1 - b.x0 - 1) * (b.y1 - b.y0 - 1));
@@ -91,9 +105,9 @@ function edgesIn(g, b, cfg) {
 /**
  * How full the zone is vs the reference, 0..1: the mean over columns of current / reference edge
  * density, each capped at 1. Plain columns of the reference (a price strip, a gap) are skipped.
- * @param {Gray} ref @param {Gray} cur @param {Rect} rect @param {typeof SHELF_DEFAULTS} [cfg]
+ * @param {Gray} ref @param {Gray} cur @param {Rect} rect @param {typeof SHELF_DEFAULTS} [cfg] @param {number} [light]
  */
-export function fillShare(ref, cur, rect, cfg = SHELF_DEFAULTS) {
+export function fillShare(ref, cur, rect, cfg = SHELF_DEFAULTS, light = lightRatio(ref, cur, rect, cfg)) {
   const b = bounds(ref, rect);
   if (!b) return 0;
   const width = (b.x1 - b.x0) / cfg.strips;
@@ -102,7 +116,7 @@ export function fillShare(ref, cur, rect, cfg = SHELF_DEFAULTS) {
     const strip = { ...b, x0: Math.round(b.x0 + k * width), x1: Math.round(b.x0 + (k + 1) * width) };
     if (strip.x1 - strip.x0 < 2) continue;
     const refEdges = edgesIn(ref, strip, cfg);
-    if (refEdges >= cfg.minEdgeDensity) ratios.push(Math.min(1, edgesIn(cur, strip, cfg) / refEdges));
+    if (refEdges >= cfg.minEdgeDensity) ratios.push(Math.min(1, edgesIn(cur, strip, cfg, light) / refEdges));
   }
   return ratios.length ? ratios.reduce((a, v) => a + v, 0) / ratios.length : 0;
 }
@@ -126,9 +140,10 @@ export function checkZone(ref, cur, rect, cfg = SHELF_DEFAULTS) {
   if (ref.width !== cur.width || ref.height !== cur.height || !bounds(ref, rect)) return unknown;
   const refEdges = edgeDensity(ref, rect, cfg);
   if (refEdges < cfg.minEdgeDensity) return { ...unknown, refEdges };
-  const curEdges = edgeDensity(cur, rect, cfg);
+  const light = lightRatio(ref, cur, rect, cfg);
+  const curEdges = edgeDensity(cur, rect, cfg, light);
   const changed = changedShare(ref, cur, rect, cfg);
-  const fill = fillShare(ref, cur, rect, cfg);
+  const fill = fillShare(ref, cur, rect, cfg, light);
   /** @type {ZoneStatus} */
   let status = 'ok';
   if (fill <= cfg.emptyFill) status = 'maybe_empty';

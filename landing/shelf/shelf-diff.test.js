@@ -96,3 +96,44 @@ test('low streaks count repeats and reset on a good check', () => {
   assert.deepEqual(lowStreaks([], [low, ok, null]), [1, 0, 0]);
   assert.deepEqual(lowStreaks([1, 0, 0], [low, low, ok]), [2, 1, 0]);
 });
+
+test('dimmer light does not make a full shelf look empty', () => {
+  const soft = (/** @type {number} */ x, /** @type {number} */ y) => ((Math.floor(x / 4) + Math.floor(y / 4)) % 2 ? 150 : 100);
+  const ref = image(soft);
+  const dim = image((x, y) => Math.round(soft(x, y) * 0.6)); // steps of 50 become 30, under the plain threshold of 40
+  assert.ok(edgeDensity(dim, WHOLE) < edgeDensity(ref, WHOLE) / 3); // with the plain threshold most edges vanish
+  assert.equal(checkZone(ref, dim, WHOLE).status, 'ok');
+  assert.equal(checkZone(ref, image(() => 75), WHOLE).status, 'maybe_empty'); // dim and emptied is still empty
+});
+
+// Shared with services/vision/test_shelf.py: both sides must give these numbers.
+// Rewrite after changing shelf-diff.js: SHELF_FIXTURE_WRITE=1 node --test landing/shelf/shelf-diff.test.js
+const FIXTURE = new URL('./shelf-fixture.json', import.meta.url);
+
+/** Same textured shelves every run: a tiny linear congruential generator. */
+function fixtureCases() {
+  let seed = 7;
+  const rand = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  const noisy = image((x, y) => Math.min(255, boxes(x, y) + Math.floor(rand() * 30)));
+  const rects = [WHOLE, LEFT, RIGHT, { x1: 0.13, y1: 0.21, x2: 0.87, y2: 0.66 }];
+  const currents = {
+    same: noisy,
+    dim: image((x, y) => Math.round(noisy.data[y * W + x] * 0.55)),
+    halfEmpty: image((x, y) => (x < W * 0.6 ? noisy.data[y * W + x] : 118 + Math.floor(rand() * 6))),
+    shifted: image((x, y) => noisy.data[y * W + ((x + 3) % W)]),
+  };
+  const cases = Object.entries(currents).map(([name, cur]) => ({
+    name,
+    cur: [...cur.data],
+    results: rects.map((rect) => ({ rect, ...checkZone(noisy, cur, rect) })),
+  }));
+  return { width: W, height: H, ref: [...noisy.data], cases };
+}
+
+test('shelf-fixture.json matches this code', async () => {
+  const { readFile, writeFile } = await import('node:fs/promises');
+  const fresh = fixtureCases();
+  if (process.env.SHELF_FIXTURE_WRITE) await writeFile(FIXTURE, JSON.stringify(fresh) + '\n');
+  const saved = JSON.parse(await readFile(FIXTURE, 'utf8'));
+  assert.deepEqual(saved, JSON.parse(JSON.stringify(fresh)));
+});
