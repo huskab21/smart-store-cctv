@@ -32,20 +32,48 @@ export function toGray(rgba, width, height) {
   return { width, height, data };
 }
 
-/** Normalised rect -> pixel bounds, clamped; null when the zone has no pixels. @param {Gray} g @param {Rect} r */
-function bounds(g, r) {
+/**
+ * @typedef {{x0: number, x1: number, y0: number, y1: number, mask: Uint8Array | null, mx: number, mw: number}} Box
+ * pixel bounds; mask (1 = inside the outline) covers the whole zone box from column mx, mw wide, so a strip keeps it
+ */
+
+/**
+ * Normalised rect (and outline) -> pixel bounds, clamped; null when the zone has no pixels.
+ * A pixel is in the outline when its centre is. @param {Gray} g @param {Rect} r @param {Polygon | null} [outline]
+ * @returns {Box | null}
+ */
+function bounds(g, r, outline = null) {
   const x0 = Math.max(0, Math.floor(Math.min(r.x1, r.x2) * g.width));
   const x1 = Math.min(g.width, Math.ceil(Math.max(r.x1, r.x2) * g.width));
   const y0 = Math.max(0, Math.floor(Math.min(r.y1, r.y2) * g.height));
   const y1 = Math.min(g.height, Math.ceil(Math.max(r.y1, r.y2) * g.height));
-  return x1 - x0 >= 2 && y1 - y0 >= 2 ? { x0, x1, y0, y1 } : null;
+  if (x1 - x0 < 2 || y1 - y0 < 2) return null;
+  const mw = x1 - x0;
+  if (!outline) return { x0, x1, y0, y1, mask: null, mx: x0, mw };
+  const mask = new Uint8Array(mw * (y1 - y0));
+  for (let y = y0; y < y1; y++) {
+    for (let x = x0; x < x1; x++) {
+      if (inPolygon({ x: (x + 0.5) / g.width, y: (y + 0.5) / g.height }, outline)) mask[(y - y0) * mw + x - x0] = 1;
+    }
+  }
+  return mask.includes(1) ? { x0, x1, y0, y1, mask, mx: x0, mw } : null;
 }
 
-/** @param {Gray} g @param {{x0: number, x1: number, y0: number, y1: number}} b */
+/** @param {Box} b @param {number} x @param {number} y */
+const inside = (b, x, y) => !b.mask || b.mask[(y - b.y0) * b.mw + x - b.mx] === 1;
+
+/** Mean brightness of the zone's pixels. @param {Gray} g @param {Box} b */
 function mean(g, b) {
   let sum = 0;
-  for (let y = b.y0; y < b.y1; y++) for (let x = b.x0; x < b.x1; x++) sum += g.data[y * g.width + x];
-  return sum / ((b.x1 - b.x0) * (b.y1 - b.y0));
+  let total = 0;
+  for (let y = b.y0; y < b.y1; y++) {
+    for (let x = b.x0; x < b.x1; x++) {
+      if (!inside(b, x, y)) continue;
+      sum += g.data[y * g.width + x];
+      total++;
+    }
+  }
+  return sum / Math.max(1, total);
 }
 
 /**
@@ -54,14 +82,18 @@ function mean(g, b) {
  * @param {Gray} ref @param {Gray} cur @param {Rect} rect @param {typeof SHELF_DEFAULTS} [cfg] @param {Polygon | null} [outline]
  */
 export function changedShare(ref, cur, rect, cfg = SHELF_DEFAULTS, outline = null) {
-  const b = bounds(ref, rect);
-  if (!b) return 0;
+  const b = bounds(ref, rect, outline);
+  return b ? changedIn(ref, cur, b, cfg) : 0;
+}
+
+/** @param {Gray} ref @param {Gray} cur @param {Box} b @param {typeof SHELF_DEFAULTS} cfg */
+function changedIn(ref, cur, b, cfg) {
   const shift = mean(cur, b) - mean(ref, b);
   let changed = 0;
   let total = 0;
   for (let y = b.y0; y < b.y1; y++) {
     for (let x = b.x0; x < b.x1; x++) {
-      if (outline && !inPolygon({ x: (x + 0.5) / ref.width, y: (y + 0.5) / ref.height }, outline)) continue;
+      if (!inside(b, x, y)) continue;
       const i = y * ref.width + x;
       total++;
       if (Math.abs(cur.data[i] - ref.data[i] - shift) > cfg.pixelDelta) changed++;
@@ -70,46 +102,60 @@ export function changedShare(ref, cur, rect, cfg = SHELF_DEFAULTS, outline = nul
   return total > 0 ? changed / total : 0;
 }
 
-/** Share of zone pixels on an edge. A stocked shelf has many edges, an empty back panel few. @param {Gray} g @param {Rect} rect @param {typeof SHELF_DEFAULTS} [cfg] @param {number} [light] */
-export function edgeDensity(g, rect, cfg = SHELF_DEFAULTS, light = 1) {
-  const b = bounds(g, rect);
+/**
+ * Share of zone pixels on an edge. A stocked shelf has many edges, an empty back panel few.
+ * @param {Gray} g @param {Rect} rect @param {typeof SHELF_DEFAULTS} [cfg] @param {number} [light] @param {Polygon | null} [outline]
+ */
+export function edgeDensity(g, rect, cfg = SHELF_DEFAULTS, light = 1, outline = null) {
+  const b = bounds(g, rect, outline);
   return b ? edgesIn(g, b, cfg, light) : 0;
+}
+
+/** @param {Gray} ref @param {Gray} cur @param {Box} b @param {typeof SHELF_DEFAULTS} cfg */
+function lightIn(ref, cur, b, cfg) {
+  const r = mean(cur, b) / Math.max(1, mean(ref, b));
+  return Math.min(cfg.maxLight, Math.max(1 / cfg.maxLight, r));
 }
 
 /**
  * Current / reference brightness of the zone, clamped to [1 / maxLight, maxLight]. Dimmer light shrinks every
  * brightness step by the same factor, so the current image's edge threshold is scaled by it.
- * @param {Gray} ref @param {Gray} cur @param {Rect} rect @param {typeof SHELF_DEFAULTS} [cfg]
+ * @param {Gray} ref @param {Gray} cur @param {Rect} rect @param {typeof SHELF_DEFAULTS} [cfg] @param {Polygon | null} [outline]
  */
-export function lightRatio(ref, cur, rect, cfg = SHELF_DEFAULTS) {
-  const b = bounds(ref, rect);
-  if (!b) return 1;
-  const r = mean(cur, b) / Math.max(1, mean(ref, b));
-  return Math.min(cfg.maxLight, Math.max(1 / cfg.maxLight, r));
+export function lightRatio(ref, cur, rect, cfg = SHELF_DEFAULTS, outline = null) {
+  const b = bounds(ref, rect, outline);
+  return b ? lightIn(ref, cur, b, cfg) : 1;
 }
 
-/** @param {Gray} g @param {{x0: number, x1: number, y0: number, y1: number}} b @param {typeof SHELF_DEFAULTS} cfg @param {number} [light] */
+/** @param {Gray} g @param {Box} b @param {typeof SHELF_DEFAULTS} cfg @param {number} [light] */
 function edgesIn(g, b, cfg, light = 1) {
   const threshold = cfg.edgeThreshold * light;
   let edges = 0;
+  let total = 0;
   for (let y = b.y0; y < b.y1 - 1; y++) {
     for (let x = b.x0; x < b.x1 - 1; x++) {
+      if (!inside(b, x, y)) continue;
       const i = y * g.width + x;
+      total++;
       const grad = Math.abs(g.data[i + 1] - g.data[i]) + Math.abs(g.data[i + g.width] - g.data[i]);
       if (grad > threshold) edges++;
     }
   }
-  return edges / Math.max(1, (b.x1 - b.x0 - 1) * (b.y1 - b.y0 - 1));
+  return edges / Math.max(1, total);
 }
 
 /**
  * How full the zone is vs the reference, 0..1: the mean over columns of current / reference edge
  * density, each capped at 1. Plain columns of the reference (a price strip, a gap) are skipped.
- * @param {Gray} ref @param {Gray} cur @param {Rect} rect @param {typeof SHELF_DEFAULTS} [cfg] @param {number} [light]
+ * @param {Gray} ref @param {Gray} cur @param {Rect} rect @param {typeof SHELF_DEFAULTS} [cfg] @param {number} [light] @param {Polygon | null} [outline]
  */
-export function fillShare(ref, cur, rect, cfg = SHELF_DEFAULTS, light = lightRatio(ref, cur, rect, cfg)) {
-  const b = bounds(ref, rect);
-  if (!b) return 0;
+export function fillShare(ref, cur, rect, cfg = SHELF_DEFAULTS, light = undefined, outline = null) {
+  const b = bounds(ref, rect, outline);
+  return b ? fillIn(ref, cur, b, cfg, light ?? lightIn(ref, cur, b, cfg)) : 0;
+}
+
+/** @param {Gray} ref @param {Gray} cur @param {Box} b @param {typeof SHELF_DEFAULTS} cfg @param {number} light */
+function fillIn(ref, cur, b, cfg, light) {
   const width = (b.x1 - b.x0) / cfg.strips;
   const ratios = [];
   for (let k = 0; k < cfg.strips; k++) {
@@ -132,18 +178,20 @@ export function lowStreaks(prev, results) {
 /**
  * Compares one zone of the current snapshot with the full-shelf reference.
  * maybe_empty and low win over changed: an emptied shelf is also a changed one.
- * @param {Gray} ref @param {Gray} cur @param {Rect} rect @param {typeof SHELF_DEFAULTS} [cfg]
+ * With an outline (a hand-drawn shelf) only the pixels inside it count; rect is then its bounding box.
+ * @param {Gray} ref @param {Gray} cur @param {Rect} rect @param {typeof SHELF_DEFAULTS} [cfg] @param {Polygon | null} [outline]
  * @returns {ZoneCheck}
  */
-export function checkZone(ref, cur, rect, cfg = SHELF_DEFAULTS) {
+export function checkZone(ref, cur, rect, cfg = SHELF_DEFAULTS, outline = null) {
   const unknown = { status: /** @type {ZoneStatus} */ ('unknown'), changed: 0, refEdges: 0, curEdges: 0, fill: 0 };
-  if (ref.width !== cur.width || ref.height !== cur.height || !bounds(ref, rect)) return unknown;
-  const refEdges = edgeDensity(ref, rect, cfg);
+  const b = ref.width === cur.width && ref.height === cur.height ? bounds(ref, rect, outline) : null;
+  if (!b) return unknown;
+  const refEdges = edgesIn(ref, b, cfg);
   if (refEdges < cfg.minEdgeDensity) return { ...unknown, refEdges };
-  const light = lightRatio(ref, cur, rect, cfg);
-  const curEdges = edgeDensity(cur, rect, cfg, light);
-  const changed = changedShare(ref, cur, rect, cfg);
-  const fill = fillShare(ref, cur, rect, cfg, light);
+  const light = lightIn(ref, cur, b, cfg);
+  const curEdges = edgesIn(cur, b, cfg, light);
+  const changed = changedIn(ref, cur, b, cfg);
+  const fill = fillIn(ref, cur, b, cfg, light);
   /** @type {ZoneStatus} */
   let status = 'ok';
   if (fill <= cfg.emptyFill) status = 'maybe_empty';

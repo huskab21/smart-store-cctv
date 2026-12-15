@@ -18,11 +18,11 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from shelf import DEFAULT_EVERY_MIN, EVERY_CHOICES, load_every, load_shelves, snapshot
+from shelf import DEFAULT_EVERY_MIN, EVERY_CHOICES, MAX_POINTS, load_every, load_shelves, outline_of, snapshot
 from shelf_check import check_zone, crop_43, grab_gray
 
 PAGE = Path(__file__).with_name("shelf_setup.html")
-MAX_BODY = 64_000
+MAX_BODY = 1_000_000  # 50 hand-drawn shelves of 400 points each
 MAX_SHELVES = 50
 MAX_NAME = 80
 
@@ -44,13 +44,21 @@ def parse_setup(body: bytes) -> dict:
         rect = item.get("rect") if isinstance(item, dict) else None
         if not isinstance(name, str) or not name.strip() or len(name.strip()) > MAX_NAME:
             raise ValueError(f"{i}-р тавиурт нэр бичнэ үү ({MAX_NAME} тэмдэгтээс богино).")
+        outline = outline_of(item) if "outline" in item else None
+        if "outline" in item:
+            if not outline or not all(0 <= p["x"] <= 1 and 0 <= p["y"] <= 1 for p in outline):
+                raise ValueError(f"{i}-р тавиурын зураас буруу байна ({MAX_POINTS} хүртэл цэг). Дахин зурна уу.")
+            outline = [{"x": p["x"], "y": p["y"]} for p in outline]
+            xs, ys = [p["x"] for p in outline], [p["y"] for p in outline]
+            rect = {"x1": min(xs), "y1": min(ys), "x2": max(xs), "y2": max(ys)}  # the box always follows the outline
         coords = [rect.get(k) if isinstance(rect, dict) else None for k in ("x1", "y1", "x2", "y2")]
         if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= 1 for v in coords):
             raise ValueError(f"{i}-р тавиурын хүрээ буруу байна.")
         x1, y1, x2, y2 = coords
         if x2 - x1 < 0.01 or y2 - y1 < 0.01:
             raise ValueError(f"{i}-р тавиур хэт жижиг байна. Дахин зурна уу.")
-        shelves.append({"name": name.strip(), "rect": {"x1": x1, "y1": y1, "x2": x2, "y2": y2}})
+        shelf = {"name": name.strip(), "rect": {"x1": x1, "y1": y1, "x2": x2, "y2": y2}}
+        shelves.append({**shelf, "outline": outline} if outline else shelf)
     every = data.get("every_min", DEFAULT_EVERY_MIN)
     if every not in EVERY_CHOICES or isinstance(every, bool):
         raise ValueError("Шалгах давтамжийг жагсаалтаас сонгоно уу.")
@@ -59,7 +67,7 @@ def parse_setup(body: bytes) -> dict:
 
 def check_all(ref_img: np.ndarray, frame: np.ndarray, shelves: list[dict]) -> list[dict]:
     ref, cur = grab_gray(ref_img), grab_gray(frame)
-    return [{"name": s["name"], **check_zone(ref, cur, s["rect"])} for s in shelves]
+    return [{"name": s["name"], **check_zone(ref, cur, s["rect"], outline=outline_of(s))} for s in shelves]
 
 
 def make_handler(source: str, shelves_path: Path) -> type[BaseHTTPRequestHandler]:

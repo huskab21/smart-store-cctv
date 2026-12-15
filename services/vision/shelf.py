@@ -7,8 +7,9 @@ compared with a photo of the full shelf, and a running-low shelf goes to Telegra
 
 Hikvision: channel N main stream is /Streaming/Channels/N01 (N02 is the small sub-stream). Same for any camera
 source detect.py takes (0 = this PC's webcam). shelves.json: {"shelves": [{"name": "2-р тавиур · Кока-Кола 1.5л",
-"rect": {"x1": 0.1, "y1": 0.2, "x2": 0.5, "y2": 0.4}}], "every_min": 10}, rect as a share of the centre 4:3 part of the picture
-(the /shelf/ page's zones). reference.png sits next to it; shelf_setup.py's page draws and saves both. One JSON line per check goes to stdout.
+"rect": {"x1": 0.1, "y1": 0.2, "x2": 0.5, "y2": 0.4}, "outline": [{"x": 0.1, "y": 0.2}, ...]}], "every_min": 10},
+as shares of the centre 4:3 part of the picture. outline (optional) is the shelf drawn by hand, rect its bounding box;
+only the pixels inside the outline are compared. reference.png sits next to it; shelf_setup.py's page draws and saves both. One JSON line per check goes to stdout.
 """
 
 import argparse
@@ -32,6 +33,7 @@ WARMUP_S = 5  # a laptop webcam gives near-black frames for ~3 s after it opens;
 MAX_READS = 300  # a dead stream fails each read at once: stop spinning
 EVERY_CHOICES = (10, 20, 30, 60, 180, 360)  # minutes the setup page offers
 DEFAULT_EVERY_MIN = 10
+MAX_POINTS = 400  # a hand-drawn outline keeps at most this many points (the setup page thins it)
 STATUS_TEXT = {"low": "дуусч байна", "maybe_empty": "хоосон байж магадгүй"}
 
 
@@ -63,6 +65,25 @@ def load_shelves(path: Path) -> list[dict]:
             and all(isinstance(s.get("rect", {}).get(k), (int, float)) for k in keys)]
 
 
+def is_num(v: object) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def outline_of(shelf: dict) -> list[dict] | None:
+    """The hand-drawn outline, or None when the shelf has none (a box) or it is malformed."""
+    pts = shelf.get("outline")
+    if not isinstance(pts, list) or not 3 <= len(pts) <= MAX_POINTS:
+        return None
+    return pts if all(isinstance(p, dict) and is_num(p.get("x")) and is_num(p.get("y")) for p in pts) else None
+
+
+def corners(shelf: dict) -> list[dict]:
+    """The outline to draw: the hand-drawn one, or the box's 4 corners."""
+    r = shelf["rect"]
+    return outline_of(shelf) or [{"x": r["x1"], "y": r["y1"]}, {"x": r["x2"], "y": r["y1"]},
+                                 {"x": r["x2"], "y": r["y2"]}, {"x": r["x1"], "y": r["y2"]}]
+
+
 def load_every(path: Path) -> float:
     """Seconds between checks the owner picked on the setup page («every_min»), 10 min when missing or odd."""
     every = json.loads(path.read_text(encoding="utf-8")).get("every_min")
@@ -71,7 +92,7 @@ def load_every(path: Path) -> float:
 
 def low_now(ref: np.ndarray, gray: np.ndarray, shelves: list[dict]) -> dict[int, dict]:
     """Index -> result for each shelf that reads low or empty."""
-    results = {i: check_zone(ref, gray, s["rect"]) for i, s in enumerate(shelves)}
+    results = {i: check_zone(ref, gray, s["rect"], outline=outline_of(s)) for i, s in enumerate(shelves)}
     return {i: r for i, r in results.items() if r["status"] in LOW}
 
 
@@ -83,14 +104,19 @@ def to_alert(alerted: set[int], first: dict[int, dict], again: dict[int, dict]) 
 
 
 def photo(frame: np.ndarray, shelves: list[dict], low: set[int]) -> bytes:
-    """JPEG of the compared 4:3 part with every shelf boxed: red when low, green otherwise."""
+    """JPEG of the compared 4:3 part with each low shelf painted red and numbered; full shelves are not marked."""
     view = crop_43(frame).copy()
     h, w = view.shape[:2]
-    for i, s in enumerate(shelves):
-        r = s["rect"]
-        colour = (38, 38, 220) if i in low else (74, 163, 22)
-        cv2.rectangle(view, (int(r["x1"] * w), int(r["y1"] * h)), (int(r["x2"] * w), int(r["y2"] * h)), colour, 3)
-        cv2.putText(view, str(i + 1), (int(r["x1"] * w) + 6, int(r["y1"] * h) + 28), cv2.FONT_HERSHEY_SIMPLEX, 1, colour, 2)
+    red = (38, 38, 220)
+    paint = view.copy()
+    shapes = {i: np.array([[int(p["x"] * w), int(p["y"] * h)] for p in corners(shelves[i])], np.int32) for i in low}
+    for pts in shapes.values():
+        cv2.fillPoly(paint, [pts], red)
+    view = cv2.addWeighted(paint, 0.45, view, 0.55, 0)
+    for i, pts in shapes.items():
+        cv2.polylines(view, [pts], True, red, 3)
+        x, y = pts.min(axis=0)
+        cv2.putText(view, str(i + 1), (int(x) + 6, int(y) + 28), cv2.FONT_HERSHEY_SIMPLEX, 1, (255, 255, 255), 2)
     ok, jpg = cv2.imencode(".jpg", view, [cv2.IMWRITE_JPEG_QUALITY, 80])
     return jpg.tobytes() if ok else b""
 

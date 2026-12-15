@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { checkZone, changedShare, edgeDensity, fillShare, lowStreaks, toGray } from './shelf-diff.js';
+import { polygonBox } from '../demo/rules.js';
 
 const W = 40;
 const H = 30;
@@ -71,6 +72,15 @@ test('changedShare with an outline ignores changes outside it', () => {
   assert.equal(changedShare(full, rightChanged, WHOLE, undefined, leftTriangle), 0);
 });
 
+test('a hand-drawn outline sees only its own shelf', () => {
+  // Right half emptied; the outline is a triangle over the left half, its box covers the whole picture.
+  const halfEmpty = image((x, y) => (x < W / 2 ? boxes(x, y) : 120));
+  const leftTriangle = [{ x: 0, y: 0 }, { x: 0.5, y: 0 }, { x: 0, y: 1 }];
+  assert.equal(checkZone(full, halfEmpty, WHOLE).status, 'changed'); // the box sees the emptied half
+  assert.equal(checkZone(full, halfEmpty, polygonBox(leftTriangle), undefined, leftTriangle).status, 'ok');
+  assert.equal(checkZone(full, full, WHOLE, undefined, [{ x: 0.1, y: 0.1 }, { x: 0.11, y: 0.1 }, { x: 0.1, y: 0.11 }]).status, 'unknown');
+});
+
 test('fill level follows how much of the shelf is left', () => {
   const upTo = (/** @type {number} */ share) => image((x, y) => (x < W * share ? boxes(x, y) : 120));
   assert.equal(fillShare(full, full, WHOLE), 1);
@@ -116,6 +126,12 @@ function fixtureCases() {
   const rand = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
   const noisy = image((x, y) => Math.min(255, boxes(x, y) + Math.floor(rand() * 30)));
   const rects = [WHOLE, LEFT, RIGHT, { x1: 0.13, y1: 0.21, x2: 0.87, y2: 0.66 }];
+  // Hand-drawn shelves: a triangle and a concave L, as the setup page saves them.
+  const outlines = [
+    [{ x: 0.05, y: 0.1 }, { x: 0.9, y: 0.2 }, { x: 0.3, y: 0.95 }],
+    [{ x: 0.1, y: 0.1 }, { x: 0.8, y: 0.1 }, { x: 0.8, y: 0.4 }, { x: 0.4, y: 0.4 }, { x: 0.4, y: 0.9 }, { x: 0.1, y: 0.9 }],
+  ];
+  const zones = [...rects.map((rect) => ({ rect })), ...outlines.map((outline) => ({ rect: polygonBox(outline), outline }))];
   const currents = {
     same: noisy,
     dim: image((x, y) => Math.round(noisy.data[y * W + x] * 0.55)),
@@ -125,7 +141,7 @@ function fixtureCases() {
   const cases = Object.entries(currents).map(([name, cur]) => ({
     name,
     cur: [...cur.data],
-    results: rects.map((rect) => ({ rect, ...checkZone(noisy, cur, rect) })),
+    results: zones.map((z) => ({ ...z, ...checkZone(noisy, cur, z.rect, undefined, z.outline ?? null) })),
   }));
   return { width: W, height: H, ref: [...noisy.data], cases };
 }

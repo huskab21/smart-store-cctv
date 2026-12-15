@@ -27,12 +27,14 @@
 <body>
 <main>
   <h1>Тавиурын тохиргоо</h1>
-  <p class="note">Зураг дээр тавиурын давхар бүрийг хулганаар чирж хүрээлээд, доор нь тавиур ба барааны нэрийг бичнэ.
+  <p class="note">Зураг дээр тавиурын давхар бүрийг хулганаар (эсвэл хуруугаар) тойруулж зураад, доор нь тавиур ба барааны нэрийг бичнэ.
+    Хадгалсны дараа зураас харагдахгүй ч тэндээ ажилласаар байна: бараа дуусахад тэр хэсэг улаанаар будагдаж, Telegram-д мэдэгдэл очно.
     Шалгах давтамжаа сонгоод, бараа дүүрэн үед «Хадгалах» дарна: тэр үеийн зураг «дүүрэн үеийн зураг» болно.</p>
   <canvas id="view" width="640" height="480"></canvas>
   <p id="status" class="status" role="status">Камерын зураг ачаалж байна…</p>
   <div class="controls">
     <label><input id="live" type="checkbox" checked /> Шууд харах</label>
+    <label><input id="show" type="checkbox" checked /> Тавиуруудыг харуулах</label>
     <button id="undo" type="button">Сүүлийнхийг устгах</button>
     <label>Шалгах давтамж <select id="every"></select></label>
     <button id="save" type="button" class="primary">Хадгалах (одоо тавиур дүүрэн)</button>
@@ -46,11 +48,15 @@
   const statusBox = document.getElementById('status');
   const list = document.getElementById('list');
   const picture = new Image();
-  let shelves = []; // {name, rect: {x1, y1, x2, y2}} as shares of the picture (shelf.py reads the same)
+  let shelves = []; // {name, outline: [{x, y}, ...]} as shares of the picture; older ones have only rect (shelf.py reads both)
   let results = [];
   let drag = null;
   let isLoading = false;
   const liveBox = document.getElementById('live');
+  const showBox = document.getElementById('show');
+  const MAX_POINTS = 400; // shelf.py MAX_POINTS
+  const STEP = 0.008; // a new point every ~5 px of a 640-px picture
+  const LOW = ['low', 'maybe_empty'];
   const everySelect = document.getElementById('every');
   const everyText = (m) => (m < 60 ? `${m} минут тутам` : `${m / 60} цаг тутам`);
 
@@ -69,23 +75,43 @@
     return { x: clamp((event.clientX - box.left) / box.width), y: clamp((event.clientY - box.top) / box.height) };
   }
 
+  const corners = (r) => [{ x: r.x1, y: r.y1 }, { x: r.x2, y: r.y1 }, { x: r.x2, y: r.y2 }, { x: r.x1, y: r.y2 }];
+
+  function trace(points) {
+    ctx.beginPath();
+    points.forEach((p, i) => ctx[i ? 'lineTo' : 'moveTo'](p.x * canvas.width, p.y * canvas.height));
+  }
+
+  // Shelves show while being drawn; once saved they stay hidden unless one runs low, which is painted red.
   function draw() {
     ctx.fillStyle = '#0b0d12';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     if (picture.naturalWidth) ctx.drawImage(picture, 0, 0, canvas.width, canvas.height);
-    const boxes = shelves.map((s, i) => ({ r: s.rect, label: label(i), color: colorOf(i) }));
-    if (drag) boxes.push({ r: drag.rect, label: '', color: '#ffffff' });
     ctx.lineWidth = 3;
     ctx.font = 'bold 18px system-ui, sans-serif';
-    for (const { r, label: text, color } of boxes) {
-      const x = r.x1 * canvas.width, y = r.y1 * canvas.height;
-      ctx.strokeStyle = color;
-      ctx.strokeRect(x, y, (r.x2 - r.x1) * canvas.width, (r.y2 - r.y1) * canvas.height);
-      if (!text) continue;
+    shelves.forEach((s, i) => {
+      const isLow = LOW.includes(results[i]?.status);
+      if (!isLow && !showBox.checked) return;
+      const points = s.outline ?? corners(s.rect);
+      trace(points);
+      ctx.closePath();
+      if (isLow) {
+        ctx.fillStyle = 'rgba(220, 38, 38, 0.45)';
+        ctx.fill();
+      }
+      ctx.strokeStyle = colorOf(i);
+      ctx.stroke();
+      const text = label(i);
+      const x = Math.min(...points.map((p) => p.x)) * canvas.width, y = Math.min(...points.map((p) => p.y)) * canvas.height;
       ctx.fillStyle = 'rgba(0, 0, 0, 0.6)';
       ctx.fillRect(x, y, ctx.measureText(text).width + 12, 26);
-      ctx.fillStyle = color;
+      ctx.fillStyle = colorOf(i);
       ctx.fillText(text, x + 6, y + 19);
+    });
+    if (drag) {
+      trace(drag);
+      ctx.strokeStyle = '#ffffff';
+      ctx.stroke();
     }
   }
 
@@ -142,29 +168,37 @@
   }
 
   canvas.addEventListener('pointerdown', (event) => {
-    const p = pointAt(event);
-    drag = { from: p, rect: { x1: p.x, y1: p.y, x2: p.x, y2: p.y } };
+    drag = [pointAt(event)];
+    showBox.checked = true;
     canvas.setPointerCapture(event.pointerId);
   });
   canvas.addEventListener('pointermove', (event) => {
     if (!drag) return;
-    const p = pointAt(event), f = drag.from;
-    drag.rect = { x1: Math.min(f.x, p.x), y1: Math.min(f.y, p.y), x2: Math.max(f.x, p.x), y2: Math.max(f.y, p.y) };
+    const p = pointAt(event), last = drag[drag.length - 1];
+    if (Math.hypot(p.x - last.x, p.y - last.y) < STEP) return;
+    drag.push(p);
     draw();
   });
   canvas.addEventListener('pointerup', () => {
-    const r = drag && drag.rect;
+    const points = drag ?? [];
     drag = null;
-    if (r && r.x2 - r.x1 > 0.02 && r.y2 - r.y1 > 0.02) {
-      shelves.push({ name: '', rect: r });
+    const xs = points.map((p) => p.x), ys = points.map((p) => p.y);
+    if (points.length >= 3 && Math.max(...xs) - Math.min(...xs) > 0.02 && Math.max(...ys) - Math.min(...ys) > 0.02) {
+      const every = Math.ceil(points.length / MAX_POINTS);
+      const round = (v) => Math.round(v * 10000) / 10000;
+      const outline = points.filter((_, i) => i % every === 0).map((p) => ({ x: round(p.x), y: round(p.y) }));
+      shelves.push({ name: '', outline });
       results = [];
       renderList();
       list.lastElementChild.querySelector('input').focus();
       say(`${shelves.length}-р тавиурын нэрийг доор бичнэ үү.`);
+    } else if (points.length) {
+      say('Тавиурыг бүтнээр нь тойруулж зурна уу.', 'error');
     }
     draw();
   });
 
+  showBox.addEventListener('change', draw);
   liveBox.addEventListener('change', () => { if (liveBox.checked) liveLoop(); });
   document.getElementById('undo').addEventListener('click', () => {
     shelves.pop();
@@ -183,6 +217,8 @@
     const res = await fetch('/save', { method: 'POST', body: JSON.stringify({ shelves, every_min: Number(everySelect.value) }) }).catch(() => null);
     if (!res) return say('Програм хаагдсан байна. Дахин асаана уу.', 'error');
     if (!res.ok) return say(await errorOf(res), 'error');
+    showBox.checked = false;
+    draw();
     say(`${(await res.json()).saved} тавиур хадгалагдлаа, ${everyText(Number(everySelect.value))} шалгана. Одоо энэ цонхыг хааж болно.`, 'ok');
   });
   document.getElementById('check').addEventListener('click', async () => {
@@ -198,13 +234,14 @@
 
   fetch('/shelves').then((r) => r.json()).then((data) => {
     shelves = data.shelves;
+    showBox.checked = !shelves.length; // saved shelves stay hidden until asked for
     everySelect.replaceChildren(...data.choices.map((m) => new Option(everyText(m), m, false, m === data.every_min)));
     renderList();
     draw();
   }).catch(() => {});
   say('Камерын зураг ачаалж байна…');
   loadPicture().then((ok) => {
-    if (ok) say(shelves.length ? 'Тавиурууд ачаалагдлаа.' : 'Тавиурын нэг давхрыг хулганаар чирж хүрээлнэ үү.');
+    if (ok) say(shelves.length ? 'Тавиурууд ачаалагдлаа.' : 'Тавиурын нэг давхрыг хулганаар тойруулж зурна уу.');
     liveLoop();
   });
 </script>
