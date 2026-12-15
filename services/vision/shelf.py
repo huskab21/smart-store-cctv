@@ -7,7 +7,7 @@ compared with a photo of the full shelf, and a running-low shelf goes to Telegra
 
 Hikvision: channel N main stream is /Streaming/Channels/N01 (N02 is the small sub-stream). Same for any camera
 source detect.py takes (0 = this PC's webcam). shelves.json: {"shelves": [{"name": "2-р тавиур · Кока-Кола 1.5л",
-"rect": {"x1": 0.1, "y1": 0.2, "x2": 0.5, "y2": 0.4}}]}, rect as a share of the centre 4:3 part of the picture
+"rect": {"x1": 0.1, "y1": 0.2, "x2": 0.5, "y2": 0.4}}], "every_min": 10}, rect as a share of the centre 4:3 part of the picture
 (the /shelf/ page's zones). reference.png sits next to it; shelf_setup.py's page draws and saves both. One JSON line per check goes to stdout.
 """
 
@@ -30,6 +30,8 @@ DARK = 35  # mean brightness under this: lights off, shop closed, nothing to jud
 READS = 10  # good frames per snapshot: an RTSP stream needs a keyframe, exposure needs a moment to settle
 WARMUP_S = 5  # a laptop webcam gives near-black frames for ~3 s after it opens; a shop that is dark gives up here
 MAX_READS = 300  # a dead stream fails each read at once: stop spinning
+EVERY_CHOICES = (10, 20, 30, 60, 180, 360)  # minutes the setup page offers
+DEFAULT_EVERY_MIN = 10
 STATUS_TEXT = {"low": "дуусч байна", "maybe_empty": "хоосон байж магадгүй"}
 
 
@@ -59,6 +61,12 @@ def load_shelves(path: Path) -> list[dict]:
     keys = ("x1", "y1", "x2", "y2")
     return [s for s in data.get("shelves", []) if isinstance(s.get("name"), str)
             and all(isinstance(s.get("rect", {}).get(k), (int, float)) for k in keys)]
+
+
+def load_every(path: Path) -> float:
+    """Seconds between checks the owner picked on the setup page («every_min»), 10 min when missing or odd."""
+    every = json.loads(path.read_text(encoding="utf-8")).get("every_min")
+    return every * 60 if every in EVERY_CHOICES else DEFAULT_EVERY_MIN * 60
 
 
 def low_now(ref: np.ndarray, gray: np.ndarray, shelves: list[dict]) -> dict[int, dict]:
@@ -101,7 +109,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("source", help="rtsp://... of the DVR channel, or 0 for this PC's webcam")
     ap.add_argument("--shelves", type=Path, default=Path("shelves.json"))
-    ap.add_argument("--every", type=float, default=600, help="seconds between checks (default 10 min)")
+    ap.add_argument("--every", type=float, help="seconds between checks (default: picked on the setup page, else 10 min)")
     ap.add_argument("--recheck", type=float, default=30, help="seconds before a low shelf is checked again")
     ap.add_argument("--once", action="store_true", help="one check, then exit")
     ap.add_argument("--save-reference", action="store_true", help="save the picture now as the full shelf, then exit")
@@ -120,6 +128,7 @@ def main() -> int:
         print(f"need {args.shelves} and {reference}: draw the shelves, then run with --save-reference", file=sys.stderr)
         return 1
     shelves = load_shelves(args.shelves)
+    every = args.every or load_every(args.shelves)
     ref_img = cv2.imread(str(reference))
     if not shelves or ref_img is None:
         print(f"no shelves in {args.shelves} or unreadable {reference}", file=sys.stderr)
@@ -146,7 +155,7 @@ def main() -> int:
                 notify(alert_text(shelves, again, new), photo(frame, shelves, set(again)))
         if args.once:
             return 0
-        time.sleep(args.every)
+        time.sleep(every)
 
 
 if __name__ == "__main__":
