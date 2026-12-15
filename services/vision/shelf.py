@@ -1,0 +1,145 @@
+"""Empty-shelf alerts on the shop PC: every few minutes one snapshot from the DVR, each named shelf zone is
+compared with a photo of the full shelf, and a running-low shelf goes to Telegram with a picture.
+
+    python shelf.py rtsp://admin:PASS@192.168.1.64:554/Streaming/Channels/101 --save-reference   # shelf full now
+    python shelf.py rtsp://admin:PASS@192.168.1.64:554/Streaming/Channels/101                     # watch
+    python shelf.py 0 --once                                                                       # webcam, one check
+
+Hikvision: channel N main stream is /Streaming/Channels/N01 (N02 is the small sub-stream). Same for any camera
+source detect.py takes (0 = this PC's webcam). shelves.json: {"shelves": [{"name": "2-р тавиур · Кока-Кола 1.5л",
+"rect": {"x1": 0.1, "y1": 0.2, "x2": 0.5, "y2": 0.4}}]}, rect as a share of the centre 4:3 part of the picture
+(the /shelf/ page's zones). reference.png sits next to it. One JSON line per check goes to stdout.
+"""
+
+import argparse
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from alerts import notify
+from screen_source import open_source
+from shelf_check import LOW, check_zone, crop_43, grab_gray
+
+os.environ.setdefault("OPENCV_FFMPEG_CAPTURE_OPTIONS", "rtsp_transport;tcp")  # DVRs over UDP smear frames
+DARK = 35  # mean brightness under this: lights off, shop closed, nothing to judge
+READS = 10  # frames read per snapshot: a webcam starts dark, an RTSP stream needs a keyframe
+STATUS_TEXT = {"low": "дуусч байна", "maybe_empty": "хоосон байж магадгүй"}
+
+
+def snapshot(source: str) -> np.ndarray | None:
+    """One fresh frame. The stream is opened and closed each time, so no old buffered frame is ever read."""
+    cap = open_source(source)
+    frame = None
+    try:
+        for _ in range(READS):
+            ok, img = cap.read()
+            if ok and img is not None:
+                frame = img
+    finally:
+        cap.release()
+    return frame
+
+
+def load_shelves(path: Path) -> list[dict]:
+    """The named zones; a malformed entry is skipped, not fatal (the owner may have edited the file by hand)."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    keys = ("x1", "y1", "x2", "y2")
+    return [s for s in data.get("shelves", []) if isinstance(s.get("name"), str)
+            and all(isinstance(s.get("rect", {}).get(k), (int, float)) for k in keys)]
+
+
+def low_now(ref: np.ndarray, gray: np.ndarray, shelves: list[dict]) -> dict[int, dict]:
+    """Index -> result for each shelf that reads low or empty."""
+    results = {i: check_zone(ref, gray, s["rect"]) for i, s in enumerate(shelves)}
+    return {i: r for i, r in results.items() if r["status"] in LOW}
+
+
+def to_alert(alerted: set[int], first: dict[int, dict], again: dict[int, dict]) -> tuple[set[int], set[int]]:
+    """(shelves to alert now, shelves alerted so far). A shelf alerts once when it reads low twice in a row
+    (a person in front reads low once), and may alert again only after it read full (restocked)."""
+    new = (set(first) & set(again)) - alerted
+    return new, (alerted | new) & set(again)
+
+
+def photo(frame: np.ndarray, shelves: list[dict], low: set[int]) -> bytes:
+    """JPEG of the compared 4:3 part with every shelf boxed: red when low, green otherwise."""
+    view = crop_43(frame).copy()
+    h, w = view.shape[:2]
+    for i, s in enumerate(shelves):
+        r = s["rect"]
+        colour = (38, 38, 220) if i in low else (74, 163, 22)
+        cv2.rectangle(view, (int(r["x1"] * w), int(r["y1"] * h)), (int(r["x2"] * w), int(r["y2"] * h)), colour, 3)
+        cv2.putText(view, str(i + 1), (int(r["x1"] * w) + 6, int(r["y1"] * h) + 28), cv2.FONT_HERSHEY_SIMPLEX, 1, colour, 2)
+    ok, jpg = cv2.imencode(".jpg", view, [cv2.IMWRITE_JPEG_QUALITY, 80])
+    return jpg.tobytes() if ok else b""
+
+
+def alert_text(shelves: list[dict], results: dict[int, dict], which: set[int]) -> str:
+    lines = [f"{i + 1}. {shelves[i]['name']}: {STATUS_TEXT[results[i]['status']]} (~{round(results[i]['fill'] * 100)}% үлдсэн)"
+             for i in sorted(which)]
+    return "Тавиур шалгаарай:\n" + "\n".join(lines)
+
+
+def emit(event: dict) -> None:
+    print(json.dumps({"at": time.strftime("%Y-%m-%d %H:%M:%S"), **event}, ensure_ascii=False), flush=True)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("source", help="rtsp://... of the DVR channel, or 0 for this PC's webcam")
+    ap.add_argument("--shelves", type=Path, default=Path("shelves.json"))
+    ap.add_argument("--every", type=float, default=600, help="seconds between checks (default 10 min)")
+    ap.add_argument("--recheck", type=float, default=30, help="seconds before a low shelf is checked again")
+    ap.add_argument("--once", action="store_true", help="one check, then exit")
+    ap.add_argument("--save-reference", action="store_true", help="save the picture now as the full shelf, then exit")
+    args = ap.parse_args()
+    reference = args.shelves.with_name("reference.png")
+
+    if args.save_reference:
+        frame = snapshot(args.source)
+        if frame is None:
+            print(f"no picture from {args.source}: check the address and that the DVR is on", file=sys.stderr)
+            return 1
+        cv2.imwrite(str(reference), frame)
+        print(f"saved {reference}")
+        return 0
+    if not args.shelves.exists() or not reference.exists():
+        print(f"need {args.shelves} and {reference}: draw the shelves, then run with --save-reference", file=sys.stderr)
+        return 1
+    shelves = load_shelves(args.shelves)
+    ref_img = cv2.imread(str(reference))
+    if not shelves or ref_img is None:
+        print(f"no shelves in {args.shelves} or unreadable {reference}", file=sys.stderr)
+        return 1
+    ref = grab_gray(ref_img)
+
+    alerted: set[int] = set()
+    while True:
+        frame = snapshot(args.source)
+        if frame is None:
+            emit({"event": "no_picture"})  # DVR off or network down: try again next time
+        elif grab_gray(frame).mean() < DARK:
+            emit({"event": "dark"})
+        else:
+            first = low_now(ref, grab_gray(frame), shelves)
+            again = first
+            if set(first) - alerted:
+                time.sleep(args.recheck)
+                frame = snapshot(args.source)
+                again = low_now(ref, grab_gray(frame), shelves) if frame is not None else {}
+            new, alerted = to_alert(alerted, first, again)
+            emit({"event": "check", "low": {shelves[i]["name"]: round(r["fill"], 2) for i, r in again.items()}})
+            if new:
+                notify(alert_text(shelves, again, new), photo(frame, shelves, set(again)))
+        if args.once:
+            return 0
+        time.sleep(args.every)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

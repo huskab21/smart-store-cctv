@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 import threading
+import uuid
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -24,19 +25,35 @@ def has_screen() -> bool:
     return sys.platform != "linux" or bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
 
 
-def send_telegram(token: str, chat_id: str, text: str) -> None:
-    data = urllib.parse.urlencode({"chat_id": chat_id, "text": text}).encode()
+def photo_form(chat_id: str, caption: str, jpg: bytes) -> tuple[bytes, str]:
+    """multipart/form-data body for Telegram sendPhoto, and its content type."""
+    sep = uuid.uuid4().hex
+    parts = [f'--{sep}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode()
+             for k, v in (("chat_id", chat_id), ("caption", caption[:1024]))]  # Telegram caps captions at 1024
+    parts.append(f'--{sep}\r\nContent-Disposition: form-data; name="photo"; filename="shelf.jpg"\r\n'
+                 "Content-Type: image/jpeg\r\n\r\n".encode() + jpg + f"\r\n--{sep}--\r\n".encode())
+    return b"".join(parts), f"multipart/form-data; boundary={sep}"
+
+
+def send_telegram(token: str, chat_id: str, text: str, jpg: bytes = b"") -> None:
+    if jpg:
+        data, kind = photo_form(chat_id, text, jpg)
+        req = urllib.request.Request(f"https://api.telegram.org/bot{token}/sendPhoto", data, {"Content-Type": kind})
+    else:
+        req = urllib.request.Request(f"https://api.telegram.org/bot{token}/sendMessage",
+                                     urllib.parse.urlencode({"chat_id": chat_id, "text": text}).encode())
     try:
-        urllib.request.urlopen(f"https://api.telegram.org/bot{token}/sendMessage", data, timeout=10).close()
+        urllib.request.urlopen(req, timeout=30).close()
     except (urllib.error.URLError, TimeoutError) as err:
         # The event line is already in the log; only say the message did not go out (never print the token).
         print(f"Telegram: could not send the alert ({type(err).__name__})", file=sys.stderr)
 
 
-def notify(text: str) -> None:
+def notify(text: str, jpg: bytes = b"") -> None:
+    """jpg: a picture to send with the text (Telegram only; the popup shows the text)."""
     token, chat_id = os.environ.get("TELEGRAM_BOT_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID")
     if token and chat_id:
         # Not a daemon thread: a short cloud clip run must not exit before the message is sent.
-        threading.Thread(target=send_telegram, args=(token, chat_id, text)).start()
+        threading.Thread(target=send_telegram, args=(token, chat_id, text, jpg)).start()
     if has_screen():
         subprocess.Popen([sys.executable, "-c", POPUP, text])

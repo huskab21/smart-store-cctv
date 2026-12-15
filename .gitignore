@@ -54,4 +54,5 @@ services/vision/camera.txt
 services/vision/zone.json
 services/vision/telegram.txt
 services/vision/rate.txt
+services/vision/shelves.json
 services/vision/logs/
