@@ -1,6 +1,10 @@
 import json
 import tempfile
+import threading
 import unittest
+import urllib.error
+import urllib.request
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 import numpy as np
@@ -8,6 +12,8 @@ import numpy as np
 from alerts import photo_form
 from shelf import alert_text, load_shelves, photo, to_alert
 from shelf_check import GRAB_HEIGHT, GRAB_WIDTH, check_zone, grab_gray
+import shelf_setup
+from shelf_setup import make_handler, parse_shelves
 
 FIXTURE = Path(__file__).resolve().parents[2] / "landing" / "shelf" / "shelf-fixture.json"
 
@@ -74,6 +80,44 @@ class LoadTest(unittest.TestCase):
         good = {"name": "Талх", "rect": {"x1": 0, "y1": 0, "x2": 0.5, "y2": 0.5}}
         path.write_text(json.dumps({"shelves": [good, {"name": "no rect"}, {"rect": good["rect"]}]}), encoding="utf-8")
         self.assertEqual(load_shelves(path), [good])
+
+
+class SetupTest(unittest.TestCase):
+    def test_parse_cleans_and_rejects(self):
+        rect = {"x1": 0.1, "y1": 0.1, "x2": 0.5, "y2": 0.4}
+        self.assertEqual(parse_shelves(json.dumps({"shelves": [{"name": " Талх ", "rect": rect}]}).encode()),
+                         [{"name": "Талх", "rect": rect}])
+        for bad in [b"nope", b"{}", json.dumps({"shelves": [{"name": "", "rect": rect}]}).encode(),
+                    json.dumps({"shelves": [{"name": "a", "rect": {**rect, "x2": 1.5}}]}).encode(),
+                    json.dumps({"shelves": [{"name": "a", "rect": {**rect, "x2": 0.1}}]}).encode(),
+                    json.dumps({"shelves": [{"name": "a", "rect": {**rect, "x1": True}}]}).encode()]:
+            with self.assertRaises(ValueError):
+                parse_shelves(bad)
+
+    def test_page_saves_the_shown_picture_and_checks(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        shelves_path = Path(tmp.name) / "shelves.json"
+        frame = np.random.default_rng(1).integers(0, 255, (480, 640, 3), dtype=np.uint8)
+        original = shelf_setup.snapshot
+        shelf_setup.snapshot = lambda _source: frame
+        self.addCleanup(setattr, shelf_setup, "snapshot", original)
+        server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler("0", shelves_path))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        url = f"http://127.0.0.1:{server.server_address[1]}"
+
+        self.assertTrue(urllib.request.urlopen(url + "/frame.jpg").read().startswith(b"\xff\xd8"))
+        body = json.dumps({"shelves": [{"name": "Кока-Кола", "rect": {"x1": 0.1, "y1": 0.1, "x2": 0.5, "y2": 0.5}}]})
+        urllib.request.urlopen(urllib.request.Request(url + "/save", body.encode(), method="POST"))
+        self.assertEqual(load_shelves(shelves_path)[0]["name"], "Кока-Кола")
+        self.assertTrue(shelves_path.with_name("reference.png").exists())
+        results = json.loads(urllib.request.urlopen(url + "/check").read())["results"]
+        self.assertEqual((results[0]["name"], results[0]["status"]), ("Кока-Кола", "ok"))
+        with self.assertRaises(urllib.error.HTTPError) as err:
+            urllib.request.urlopen(urllib.request.Request(url + "/save", b'{"shelves": []}', method="POST"))
+        self.assertEqual(err.exception.code, 400)
 
 
 if __name__ == "__main__":

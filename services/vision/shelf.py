@@ -8,7 +8,7 @@ compared with a photo of the full shelf, and a running-low shelf goes to Telegra
 Hikvision: channel N main stream is /Streaming/Channels/N01 (N02 is the small sub-stream). Same for any camera
 source detect.py takes (0 = this PC's webcam). shelves.json: {"shelves": [{"name": "2-р тавиур · Кока-Кола 1.5л",
 "rect": {"x1": 0.1, "y1": 0.2, "x2": 0.5, "y2": 0.4}}]}, rect as a share of the centre 4:3 part of the picture
-(the /shelf/ page's zones). reference.png sits next to it. One JSON line per check goes to stdout.
+(the /shelf/ page's zones). reference.png sits next to it; shelf_setup.py's page draws and saves both. One JSON line per check goes to stdout.
 """
 
 import argparse
