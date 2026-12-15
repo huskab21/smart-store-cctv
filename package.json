@@ -1,0 +1,11 @@
+{
+  "name": "smart-store-cctv",
+  "private": true,
+  "description": "Forwards the landing page's scripts so `npm run dev` also works from the repo root.",
+  "scripts": {
+    "dev": "npm --prefix landing run dev",
+    "build": "npm --prefix landing run build",
+    "start": "npm --prefix landing run start",
+    "lint": "npm --prefix landing run lint"
+  }
+}
