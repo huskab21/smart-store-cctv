@@ -20,11 +20,20 @@ from detect import DEFAULT_MODEL
 from detector import detect_people, load_detector
 
 
+def suggest_rate(p95_ms: float) -> int:
+    """Frames/s a PC can keep up with, 1-5 (detect.py's default).
+
+    shortcut: 1.5x headroom guesses the pose model and decoding cost that measure.py does not time; time detect.py itself if alerts lag.
+    """
+    return max(1, min(5, int(1000 / (p95_ms * 1.5))))
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("video", type=Path)
+    ap.add_argument("video", help="video file or rtsp:// URL")
     ap.add_argument("--rate", type=float, default=5, help="frames analysed per second")
     ap.add_argument("--threads", type=int, default=2)
+    ap.add_argument("--seconds", type=float, help="stop after this many seconds of video (needed for a live camera)")
     ap.add_argument("--save", type=Path, help="folder for found face crops and one frame with boxes")
     args = ap.parse_args()
 
@@ -47,7 +56,7 @@ def main() -> int:
     index = saved = 0
     while True:
         ok, frame = cap.read()
-        if not ok:
+        if not ok or (args.seconds and index >= args.seconds * fps):
             break
         if index % step == 0:
             start = time.perf_counter()
@@ -79,10 +88,11 @@ def main() -> int:
         print("no frames read", file=sys.stderr)
         return 1
     print(
-        f"{args.video.name}: frames {len(counts)}, people/frame avg {np.mean(counts):.1f} max {max(counts)}, "
+        f"{Path(args.video).name}: frames {len(counts)}, people/frame avg {np.mean(counts):.1f} max {max(counts)}, "
         f"track ids {len(track_ids)}, ms/frame median {np.median(times_ms):.0f} p95 {np.percentile(times_ms, 95):.0f}, "
         f"tracks with usable face {len(face_tracks)}"
     )
+    print(f"suggested --rate {suggest_rate(float(np.percentile(times_ms, 95)))}")
     return 0
 
 

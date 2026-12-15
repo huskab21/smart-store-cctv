@@ -9,6 +9,7 @@ import supervision as sv
 
 from detect import between_frames, model_text, parse_zone
 from labels import annotators, person_label
+from measure import suggest_rate
 from web_clip import convert
 from pick_zone import to_zone
 from detector import PERSON_COLUMN, MotionGate, detect_people
@@ -23,6 +24,13 @@ class ParseZoneTest(unittest.TestCase):
         for text in ('[{"x":0,"y":0},{"x":1,"y":1}]', '[{"x":2,"y":0},{"x":1,"y":0},{"x":0,"y":1}]', '{"x":0}'):
             with self.assertRaises((ValueError, KeyError, TypeError)):
                 parse_zone(text, 640, 480)
+
+
+class SuggestRateTest(unittest.TestCase):
+    def test_fits_the_measured_speed_between_1_and_5(self):
+        self.assertEqual(suggest_rate(50), 5)  # fast PC: detect.py default
+        self.assertEqual(suggest_rate(190), 3)  # Mac M2 speed
+        self.assertEqual(suggest_rate(2000), 1)
 
 
 class PickZoneTest(unittest.TestCase):
