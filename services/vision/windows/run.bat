@@ -8,6 +8,6 @@ call windows\telegram-env.bat
 :loop
 echo %date% %time% start>> logs\detect.log
 rem shortcut: detect.log is never rotated (~100 KB a day of enter/leave lines); rotate it if it ever grows large.
-.venv\Scripts\python.exe detect.py "%CAMERA%" --zone zone.json --rate %RATE%>> logs\detect.log 2>&1
+.venv\Scripts\python.exe detect.py "%CAMERA%" --zone zone.json --rate %RATE% >> logs\detect.log 2>&1
 timeout /t 10 /nobreak >nul
 goto loop
