@@ -5,8 +5,6 @@ cd /d "%~dp0.."
 set PY=python\python.exe
 set PYW=python\pythonw.exe
 if not exist %PY% (set PY=.venv\Scripts\python.exe& set PYW=.venv\Scripts\pythonw.exe)
-rem Shelf and product names are Mongolian: without UTF-8 Python cannot write them to the log.
-set PYTHONUTF8=1
 set /p CAMERA=<camera.txt
 call windows\telegram-env.bat
 if not exist logs mkdir logs

@@ -50,6 +50,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "the installed app does not import" }
           & "$app\python\python.exe" "$app\shelf.py" --help | Select-Object -First 1
           if ($LASTEXITCODE -ne 0) { throw "shelf.py does not start" }
+          # The shelf tests on the shipped Python (they import the installed copy of the app's modules).
+          & "$app\python\python.exe" services\vision\test_shelf.py
+          if ($LASTEXITCODE -ne 0) { throw "shelf tests fail on the installed Python" }
           Run-For "$app\unins000.exe" @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART") "uninstall"
           Start-Sleep 10  # the uninstaller finishes from a copy in TEMP
           if (Test-Path $app) { Get-ChildItem -Recurse $app | Select-Object -First 20; throw "uninstall left files behind" }

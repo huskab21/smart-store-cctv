@@ -5,7 +5,6 @@ chcp 65001 >nul
 cd /d "%~dp0.."
 set PY=python\python.exe
 if not exist %PY% set PY=.venv\Scripts\python.exe
-set PYTHONUTF8=1
 set /p CAMERA=<camera.txt
 %PY% shelf_setup.py "%CAMERA%"
 if errorlevel 1 pause
