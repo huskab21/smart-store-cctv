@@ -217,6 +217,7 @@ def main() -> int:
 
     # The loop ends when the stream drops; windows/run.bat restarts the script, which reconnects.
     while ok:
+        started = clock() if clock else 0.0  # live: the next analysis is due 1 / --rate after this one *started*
         # Empty, still shop: skip the model. While anyone is tracked keep running it, a still shopper must not vanish.
         if motion.moved(frame) or len(detections):
             detections = tracker.update(detect_people(model, frame, args.conf))
@@ -301,7 +302,8 @@ def main() -> int:
         if clock:
             # Live: until the next analysis is due (1 / --rate after this one), read poses of the watched people on
             # the newest frames at --pose-rate, evenly spread; nobody watched = just wait. Never behind the shop.
-            next_at = t + 1 / args.rate
+            # From the start of this analysis, not its end: else every cycle waits the detector's time on top.
+            next_at = started + 1 / args.rate
             while clock() < next_at:
                 if not (watched and actions and args.pose_rate > 0):
                     time.sleep(max(0.0, min(next_at - clock(), 0.2)))
