@@ -69,9 +69,69 @@ class ScreenCapture:
         self.sct.close()
 
 
+class LiveCapture:
+    """A live stream (RTSP) read in its own thread, keeping only the newest frame.
+
+    A plain VideoCapture hands out frames in order: when the PC analyses slower than the camera sends, frames pile
+    up and the analysis falls further behind the shop every second (minutes behind after a while). Here read()
+    always returns the newest frame, so a slow PC skips frames but is never late. clock() is the time in seconds
+    since the stream opened, for the rules' dwell times (frame index / fps is wrong once frames are skipped).
+    """
+
+    def __init__(self, cap):
+        import threading
+
+        self.cap = cap
+        self.fps = cap.get(cv2.CAP_PROP_FPS) or 25
+        self.start = time.monotonic()
+        self.cond = threading.Condition()
+        self.frame, self.seq, self.taken, self.alive = None, 0, 0, cap.isOpened()
+        self.thread = threading.Thread(target=self._run, daemon=True)
+        self.thread.start()
+
+    def _run(self) -> None:
+        while self.alive:
+            ok, frame = self.cap.read()
+            with self.cond:
+                if not ok:
+                    self.alive = False  # stream dropped: read() says so and run.bat / multi_cam.py restarts
+                else:
+                    self.frame, self.seq = frame, self.seq + 1
+                self.cond.notify_all()
+
+    def isOpened(self) -> bool:  # noqa: N802 - same name as cv2.VideoCapture
+        return self.alive
+
+    def read(self, timeout: float = 10) -> tuple[bool, np.ndarray | None]:
+        """The newest frame not handed out yet (waits for the next one if this one was)."""
+        with self.cond:
+            if not self.cond.wait_for(lambda: self.seq > self.taken or not self.alive, timeout):
+                return False, None
+            if self.seq == self.taken:
+                return False, None  # dropped
+            self.taken = self.seq
+            return True, self.frame
+
+    def grab(self) -> bool:
+        return self.alive  # nothing to skip: read() already jumps to the newest frame
+
+    def clock(self) -> float:
+        return time.monotonic() - self.start
+
+    def get(self, prop: int) -> float:
+        return self.fps if prop == cv2.CAP_PROP_FPS else self.cap.get(prop)
+
+    def release(self) -> None:
+        self.alive = False
+        self.thread.join(timeout=5)
+        self.cap.release()
+
+
 def open_source(source: str, fisheye: bool = False):
     if source.lower().startswith("screen"):
         cap = ScreenCapture(source)
+    elif source.lower().startswith(("rtsp://", "rtsps://", "http://", "https://")):
+        cap = LiveCapture(cv2.VideoCapture(source))  # live: never fall behind the shop
     else:
         cap = cv2.VideoCapture(int(source) if source.isdigit() else source)  # a bare number is a camera index
     if fisheye:

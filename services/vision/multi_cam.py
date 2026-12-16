@@ -1,0 +1,100 @@
+"""Theft watch on several DVR channels: one detect.py per camera, each restarted 10 s after it stops.
+
+    python multi_cam.py            # channels from cameras.txt, zones from zones/ch<N>.json
+
+camera.txt holds one channel's RTSP URL (channel=N in it); each channel's URL is that one with N replaced.
+cameras.txt: the channels, e.g. "1,2,4,5". A channel starts once zones/ch<N>.json exists (draw_zones.py
+draws them); a new zone file is picked up within 30 s and a re-saved one restarts that camera.
+Logs: logs/detect-ch<N>.log (every event line carries "cam": "<N>").
+
+Sized for a weak PC: the analysed rate per camera (rate.txt, default 0.5 frames/s) and one model thread each.
+detect.py skips the model on a still picture, so a camera nobody walks past costs little.
+"""
+
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+APP = Path(__file__).resolve().parent
+ZONES = APP / "zones"
+LOGS = APP / "logs"
+LIVE = APP / "live"  # ch<N>.jpg: each camera's last analysed picture with boxes, zone and labels (camera_monitor.py)
+RESTART_S = 10
+SCAN_S = 30
+
+
+def channel_url(base: str, channel: int) -> str:
+    if not re.search(r"channel=\d+", base):
+        raise ValueError("camera.txt has no channel=N to replace (Dahua: .../cam/realmonitor?channel=1&subtype=1)")
+    return re.sub(r"channel=\d+", f"channel={channel}", base)
+
+
+def read_channels(path: Path) -> list[int]:
+    return [int(c) for c in re.findall(r"\d+", path.read_text(encoding="utf-8"))] if path.exists() else []
+
+
+def read_rate(path: Path, default: float = 0.5) -> float:
+    try:
+        return float(path.read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        return default
+
+
+def alerts_off() -> bool:
+    """alerts_off.txt next to this file: thefts are logged and shown in camera_monitor.py, but no popup / Telegram."""
+    return (APP / "alerts_off.txt").exists()
+
+
+def command(base: str, channel: int, rate: float, pose_rate: float = 10, quiet: bool = False) -> list[str]:
+    # pose_rate: the action model learnt from 10 poses a second; fewer and a quick hiding move falls between them.
+    # Poses are read only for people at a shelf, in their last box, so they cost far less than the detector.
+    return [sys.executable, str(APP / "detect.py"), channel_url(base, channel), "--zone", str(ZONES / f"ch{channel}.json"),
+            "--rate", str(rate), "--threads", "1", "--pose-rate", str(pose_rate), "--camera", str(channel),
+            "--live", str(LIVE / f"ch{channel}.jpg")] + (["--no-alerts"] if quiet else [])
+
+
+def main() -> int:
+    base = (APP / "camera.txt").read_text(encoding="utf-8").strip()
+    LOGS.mkdir(exist_ok=True)
+    ZONES.mkdir(exist_ok=True)
+    LIVE.mkdir(exist_ok=True)
+    running: dict[int, tuple[subprocess.Popen, float, object]] = {}  # channel -> (process, zone mtime, log file)
+    stopped_at: dict[int, float] = {}
+    while True:
+        channels = read_channels(APP / "cameras.txt")
+        rate = read_rate(APP / "rate.txt")
+        pose_rate = read_rate(APP / "pose_rate.txt", 10)
+        for ch in channels:
+            zone = ZONES / f"ch{ch}.json"
+            proc = running.get(ch)
+            if proc and proc[0].poll() is None and zone.exists() and zone.stat().st_mtime == proc[1]:
+                continue  # running on its current zone
+            if proc and proc[0].poll() is None:  # zone re-saved or deleted: restart on the new one
+                proc[0].kill()
+                proc[0].wait()
+            if proc:
+                proc[2].close()
+                running.pop(ch)
+                stopped_at.setdefault(ch, time.time())
+            if not zone.exists() or time.time() - stopped_at.get(ch, 0) < RESTART_S:
+                continue
+            log = open(LOGS / f"detect-ch{ch}.log", "a", encoding="utf-8")
+            log.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} start camera {ch}\n")
+            log.flush()
+            p = subprocess.Popen(command(base, ch, rate, pose_rate, alerts_off()), cwd=APP, stdout=log, stderr=log,
+                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            running[ch] = (p, zone.stat().st_mtime, log)
+            stopped_at.pop(ch, None)
+            print(f"{time.strftime('%H:%M:%S')} camera {ch} started (pid {p.pid})", flush=True)
+        for ch in [c for c in running if c not in channels]:  # taken out of cameras.txt
+            p, _, log = running.pop(ch)
+            p.kill()
+            log.close()
+            print(f"{time.strftime('%H:%M:%S')} camera {ch} stopped (not in cameras.txt)", flush=True)
+        time.sleep(SCAN_S if all(c in running for c in channels) else RESTART_S)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

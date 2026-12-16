@@ -18,14 +18,14 @@ Per-person suspicion scoring for staff-reviewed alerts, sitting on top of the pe
 
 | Signal key | Condition | Points | Notes |
 | --- | --- | --- | --- |
-| `shelf_reach` | Hand (`handPoint`) dwells in `shelf` (`stepHand` emits `picked`) | `+1` | Uses `DEFAULTS.shelfDwellMs` (`300` ms) |
-| `shelf_to_conceal` | `stepHand` emits `suspicious` (`shelf` -> `pocket`/`chest`/`bag`) and the conceal happens within `concealWindowMs` (`3000` ms) of the pick | `+3` | Replaces direct alert on today's `suspicious` event |
-| `shelf_loiter` | `hipCentre` stays inside `shelf` (or expanded shelf margin) continuously `> loiterMs` (`20_000` ms) | `+1` | Resets when `hipCentre` leaves shelf area |
-| `head_turn` | Repeated `NOSE.x` swings: `>= headTurnMinSwings` direction reversals of amplitude `>= headTurnAmpRatio * shoulderWidth` inside `headTurnWindowMs` | `+1` | Needs `NOSE` (`0`) with `visibility >= minVisibility` |
-| `crouch` | `avgHipY` drops near `avgKneeY` (`(avgKneeY - avgHipY) <= crouchHipKneeRatio * torsoHeight`) for `>= crouchDwellMs` | `+1` | Torso height from `bodyZones` (`ls/rs` to `lh/rh`) |
-| `exit_no_checkout` | `hipCentre` enters `exit` for `>= exitDwellMs` while `visitedCheckout === false` (and `sawShelfInteraction === true`) | `+3` | `visitedCheckout` latches `true` once `hipCentre` dwells in `checkout` for `>= checkoutDwellMs` |
-| `model_conceal` | The action model fires (`stepAction` in `landing/demo/action-watch.js`) while a shelf is drawn | `+3` | Not enough alone: needs `shelf_reach` or another signal, because the model cannot see the item or the shelf |
-| `model_alone` | The action model fires and no shelf is drawn | `+4` | The model is the only detector then, so it alerts on its own |
+| `shelf_reach` | Hand (`handPoint`) dwells in `shelf` (`stepHand` emits `picked`) | `+3` | Uses `DEFAULTS.shelfDwellMs` (`300` ms) |
+| `shelf_to_conceal` | `stepHand` emits `suspicious` (`shelf` -> `pocket`/`chest`/`bag`) and the conceal happens within `concealWindowMs` (`3000` ms) of the pick | `+7` | Replaces direct alert on today's `suspicious` event |
+| `shelf_loiter` | `hipCentre` stays inside `shelf` (or expanded shelf margin) continuously `> loiterMs` (`20_000` ms) | `+3` | Resets when `hipCentre` leaves shelf area |
+| `head_turn` | Repeated `NOSE.x` swings: `>= headTurnMinSwings` direction reversals of amplitude `>= headTurnAmpRatio * shoulderWidth` inside `headTurnWindowMs` | `+3` | Needs `NOSE` (`0`) with `visibility >= minVisibility` |
+| `crouch` | `avgHipY` drops near `avgKneeY` (`(avgKneeY - avgHipY) <= crouchHipKneeRatio * torsoHeight`) for `>= crouchDwellMs` | `+3` | Torso height from `bodyZones` (`ls/rs` to `lh/rh`) |
+| `exit_no_checkout` | `hipCentre` enters `exit` for `>= exitDwellMs` while `visitedCheckout === false` (and `sawShelfInteraction === true`) | `+7` | `visitedCheckout` latches `true` once `hipCentre` dwells in `checkout` for `>= checkoutDwellMs` |
+| `model_conceal` | The action model fires (`stepAction` in `landing/demo/action-watch.js`) while a shelf is drawn | `+7` | Not enough alone: needs `shelf_reach` or another signal, because the model cannot see the item or the shelf |
+| `model_alone` | The action model fires and no shelf is drawn | `+10` | The model is the only detector then, so it alerts on its own |
 
 The action model (added 2026-12-14) is boosted trees on 1.5 s windows of one person's pose
 (`landing/demo/action-features.js`, trained by `services/vision/train.py`, shipped as `landing/demo/action-model.json`).
@@ -36,8 +36,8 @@ stored in the model file, chosen by the trainer on clips the model never saw. A 
 ## 3. Window, Decay, and Cooldown Rules
 
 - **Sliding window (`scoreWindowMs = 30_000` ms)**: `Tracker` keeps a list of active signal entries `{ signal, points, t }`. Before scoring each frame at `now`, prune entries with `now - entry.t > scoreWindowMs` (step expiry at 30 s; no continuous linear decay).
-- **Per-signal deduplication (`signalCooldownMs = 10_000` ms)**: Each `signal` key can add points at most once per `signalCooldownMs` (and continuous states like `crouch` or `shelf_loiter` must exit or wait out `signalCooldownMs` before re-scoring), so one sustained crouch cannot stack to `>= 4`.
-- **Alert trigger (`alertThreshold = 4`)**: When `sum(activeEntries.points) >= alertThreshold` and `now >= tracker.alertCooldownUntil`, emit a person-level `alert` event and set `tracker.alertCooldownUntil = now + alertCooldownMs`.
+- **Per-signal deduplication (`signalCooldownMs = 10_000` ms)**: Each `signal` key can add points at most once per `signalCooldownMs` (and continuous states like `crouch` or `shelf_loiter` must exit or wait out `signalCooldownMs` before re-scoring), so one sustained crouch cannot stack to `>= 10`.
+- **Alert trigger (`alertThreshold = 10`)**: 10 points or more is counted as theft and alerts; under 10 nothing is reported as theft (owner's rule, 2026-12-16). The points were the 1 / 3 / 4 scale with threshold 4, moved to 3 / 7 / 10 so every alert decision stays the same. When `sum(activeEntries.points) >= alertThreshold` and `now >= tracker.alertCooldownUntil`, emit a person-level `alert` event and set `tracker.alertCooldownUntil = now + alertCooldownMs`.
 - **Alert cooldown (`alertCooldownMs = 20_000` ms)**: Suppresses duplicate alerts for the same incident while staff review the clip; signals continue pruning normally.
 - **Person reset**: On `PERSON_JUMP` (`> 0.25` hip centre jump in `landing/demo/pipeline.js`), reset `hands`, score entries, `visitedCheckout`, `sawShelfInteraction`, and signal timers via `createTracker(now)`.
 - **Staff feedback loop**: Each alert sends a `10 s` clip (`clipDurationMs = 10_000`). Staff mark each clip `correct` or `false` (`docs/roadmap.md`, Phase 2); `alertThreshold` and weights are tuned from labelled clips using `tools/replay.mjs`.
@@ -49,12 +49,12 @@ Extends `DEFAULTS` in `landing/demo/rules.js` (so `tools/replay.mjs --set key=va
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `scoreWindowMs` | `30000` | Sliding window for summing signal points |
-| `alertThreshold` | `4` | Minimum window score to emit an alert |
+| `alertThreshold` | `10` | Minimum window score to emit an alert |
 | `alertCooldownMs` | `20000` | Minimum time between alerts (initial guess; unsure until store test) |
 | `signalCooldownMs` | `10000` | Per-signal refractory period |
 | `clipDurationMs` | `10000` | Total length of clip attached to an alert |
 | `clipPreMs` | `7000` | Pre-alert clip buffer (`clipDurationMs - clipPreMs` post-alert; unsure on exact split) |
-| `concealWindowMs` | `3000` | Max `now - holdingSince` for `shelf_to_conceal` (`+3`) |
+| `concealWindowMs` | `3000` | Max `now - holdingSince` for `shelf_to_conceal` (`+7`) |
 | `loiterMs` | `20000` | Continuous dwell in `shelf` area for `shelf_loiter` |
 | `headTurnWindowMs` | `5000` | Window for counting nose-x swings (unsure until store test) |
 | `headTurnMinSwings` | `3` | Reversals needed for `head_turn` (unsure until store test) |
@@ -63,14 +63,14 @@ Extends `DEFAULTS` in `landing/demo/rules.js` (so `tools/replay.mjs --set key=va
 | `crouchDwellMs` | `400` | Min dwell in crouch pose (unsure until store test) |
 | `checkoutDwellMs` | `500` | Min dwell in `checkout` to latch `visitedCheckout` (unsure) |
 | `exitDwellMs` | `300` | Min dwell in `exit` to fire `exit_no_checkout` (unsure) |
-| `ptsShelfReach` | `1` | Points for `shelf_reach` |
-| `ptsShelfConceal` | `3` | Points for `shelf_to_conceal` |
-| `ptsShelfLoiter` | `1` | Points for `shelf_loiter` |
-| `ptsHeadTurn` | `1` | Points for `head_turn` |
-| `ptsCrouch` | `1` | Points for `crouch` |
-| `ptsExitNoCheckout` | `3` | Points for `exit_no_checkout` |
-| `ptsModelConceal` | `3` | Points for `model_conceal` |
-| `ptsModelAlone` | `4` | Points for `model_alone` |
+| `ptsShelfReach` | `3` | Points for `shelf_reach` |
+| `ptsShelfConceal` | `7` | Points for `shelf_to_conceal` |
+| `ptsShelfLoiter` | `3` | Points for `shelf_loiter` |
+| `ptsHeadTurn` | `3` | Points for `head_turn` |
+| `ptsCrouch` | `3` | Points for `crouch` |
+| `ptsExitNoCheckout` | `7` | Points for `exit_no_checkout` |
+| `ptsModelConceal` | `7` | Points for `model_conceal` |
+| `ptsModelAlone` | `10` | Points for `model_alone` |
 
 ## 5. Event JSON Shape (`landing/demo/recorder.js`)
 

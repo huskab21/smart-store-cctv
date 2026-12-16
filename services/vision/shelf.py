@@ -23,6 +23,7 @@ import cv2
 import numpy as np
 
 from alerts import notify
+from cloud_upload import upload_check
 from screen_source import open_source
 from shelf_check import LOW, check_zone, crop_43, grab_gray
 
@@ -132,6 +133,22 @@ def alert_text(shelves: list[dict], results: dict[int, dict], which: set[int]) -
     return "Тавиур шалгаарай:\n" + "\n".join(lines)
 
 
+def training_pair(frame: np.ndarray, ref: np.ndarray, shelves: list[dict]) -> tuple[bytes, dict]:
+    """The whole picture (JPEG, at most 1280 wide) and every shelf's reading, for labelling and training later."""
+    h, w = frame.shape[:2]
+    small = cv2.resize(frame, (1280, round(h * 1280 / w)), interpolation=cv2.INTER_AREA) if w > 1280 else frame
+    ok, jpg = cv2.imencode(".jpg", small, [cv2.IMWRITE_JPEG_QUALITY, 85])
+    gray = grab_gray(frame)
+    readings = []
+    for s in shelves:
+        r = check_zone(ref, gray, s["rect"], outline=outline_of(s))
+        readings.append({"name": s["name"], "rect": s["rect"], "outline": outline_of(s),
+                         "status": r["status"], "fill": round(float(r["fill"]), 3)})
+    meta = {"source": "shelf.py", "crop": "centre 4:3 (shelf coordinates are shares of it)",
+            "width": int(small.shape[1]), "height": int(small.shape[0]), "shelves": readings, "label": None}
+    return (jpg.tobytes() if ok else b""), meta
+
+
 def emit(event: dict) -> None:
     print(json.dumps({"at": time.strftime("%Y-%m-%d %H:%M:%S"), **event}, ensure_ascii=False), flush=True)
 
@@ -188,6 +205,8 @@ def main() -> int:
                 again = low_now(ref, grab_gray(frame), shelves) if frame is not None else {}
             new, alerted = to_alert(alerted, first, again)
             emit({"event": "check", "low": {shelves[i]["name"]: round(r["fill"], 2) for i, r in again.items()}})
+            if frame is not None:
+                upload_check(*training_pair(frame, ref, shelves))  # only when supabase.txt is set up
             if new:
                 notify(alert_text(shelves, again, new), photo(frame, shelves, set(again)))
         if args.once:

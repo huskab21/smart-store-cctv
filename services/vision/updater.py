@@ -27,8 +27,9 @@ import psutil
 APP = Path(__file__).resolve().parent
 LATEST = "https://api.github.com/repos/huskab21/smart-store-cctv/releases/latest"
 ASSET = "vision-update.zip"
-KEEP = {"camera.txt", "zone.json", "shelves.json", "reference.png", "telegram.txt", "rate.txt", "version.txt", "update_url.txt"}
-KEEP_DIRS = {".venv", "python", "logs", "backup"}  # python/: the Python the installer brings
+KEEP = {"camera.txt", "zone.json", "shelves.json", "reference.png", "telegram.txt", "rate.txt", "version.txt", "update_url.txt",
+        "supabase.txt"}
+KEEP_DIRS = {".venv", "python", "logs", "backup", "upload_queue"}  # python/: the Python the installer brings
 # shortcut: cmd reads a .bat while it runs it, so a running run.bat is never replaced; a new one needs the installer.
 SKIP = {"windows/run.bat", "windows/shelf-run.bat"}
 RESTART = ("detect.py", "shelf.py")  # the background programs a new version must restart

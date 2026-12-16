@@ -27,6 +27,7 @@ from labels import FLAG_S, annotators, person_label
 ALERT_GAP_S = 60.0  # seconds between two alerts about the same person
 from poses import PoseFinder
 from rules import Rules, step_person
+from score import ScoreState, signal_from_event, step_score, theft_text
 from screen_source import open_source
 
 DEFAULT_MODEL = Path(__file__).parent / "models" / "rfdetr-nano.xml"
@@ -48,10 +49,13 @@ def overlaps(box: np.ndarray, area: tuple[float, float, float, float]) -> bool:
     return box[0] < area[2] and box[2] > area[0] and box[1] < area[3] and box[3] > area[1]
 
 
+CAMERA = ""  # --camera: put in every event line, so one log can hold several cameras
+
+
 def emit(event: dict, clip_start: datetime | None = None) -> str:
     """One JSON line per event; "at" is the DVR's time (clip start + t for a cloud clip, else wall time). Returns "at"."""
     at = (clip_start + timedelta(seconds=event["t"])).strftime("%Y-%m-%d %H:%M:%S") if clip_start else time.strftime("%Y-%m-%d %H:%M:%S")
-    print(json.dumps({"at": at, **event}), flush=True)
+    print(json.dumps({"at": at, **({"cam": CAMERA} if CAMERA else {}), **event}), flush=True)
     return at
 
 
@@ -110,9 +114,16 @@ def main() -> int:
     ap.add_argument("--no-actions", action="store_true", help="rules only: do not load an action model")
     ap.add_argument("--fisheye", action="store_true", help="ceiling 360° camera: unwrap the circle into upright strips first")
     ap.add_argument("--actions-min", type=float, help="min model probability 0..1 for a model alert (default: the bar saved in the model file)")
+    ap.add_argument("--camera", default="", help="camera name put in every event line and alert, e.g. 5 (multi_cam.py sets it)")
+    ap.add_argument("--no-alerts", action="store_true", help="log only: no popup or Telegram for thefts (multi_cam.py sets it "
+                    "while alerts_off.txt exists); the events still go to the log and camera_monitor.py")
+    ap.add_argument("--live", type=Path, help="write the labelled picture of each analysed frame to this .jpg "
+                    "(the --show view without a window; camera_monitor.py shows them)")
     ap.add_argument("--pose-rate", type=float, default=10, help="poses per second for the action model, read in each watched person's "
                     "last box between analysed frames (the model learnt from 10 a second); 0 = only on analysed frames")
     args = ap.parse_args()
+    global CAMERA
+    CAMERA = args.camera
     if not args.model.exists():
         print(f"model not found: {args.model} (run export_model.py on the team PC)", file=sys.stderr)
         return 1
@@ -144,6 +155,7 @@ def main() -> int:
 
     # Frame index / fps is the clip clock (RTSP with no fps falls back to 25); emit() adds wall time for live runs.
     fps = cap.get(cv2.CAP_PROP_FPS) or 25
+    clock = getattr(cap, "clock", None)  # LiveCapture: seconds since the stream opened
     model = load_detector(args.model, args.device, args.threads)
     motion = MotionGate()
     step = max(1, round(fps / args.rate))  # analyse every step-th source frame
@@ -171,19 +183,31 @@ def main() -> int:
         actions.aspect = width / height
 
     alerted: dict = {}  # track id -> time (s) of its last popup / Telegram message
+    scores: dict = {}  # track id -> ScoreState (score.py): only 10+ points in 30 s is theft and alerts
 
     def alert(track: int, at_s: float, text: str) -> None:
         """One alert per person a minute: every event still goes to the log, but a stack of popups helps nobody."""
+        if args.no_alerts:
+            return
         if at_s - alerted.get(track, -ALERT_GAP_S) >= ALERT_GAP_S:
             alerted[track] = at_s
-            notify(text)
+            notify(f"Камер {args.camera}: {text}" if args.camera else text)
+
+    def add_signal(track: int, at_s: float, signal: str, detail: str = "") -> None:
+        """Adds a signal's points; a rule or model event under 10 points only goes to the log, never as theft."""
+        state, score, hit = step_score(scores.get(track, ScoreState()), [signal], at_s * 1000)
+        scores[track] = state
+        if hit:
+            flagged[track] = at_s + FLAG_S
+            at = emit({"t": at_s, "track": track, "event": "theft", "score": hit["score"], "signals": hit["signals"]}, args.clip_start)
+            alert(track, at_s, f"{at} {theft_text(hit)} (#{track}){detail}")
 
     def ask_model(track: int, at_s: float, landmarks, zones: tuple[str, ...]) -> None:
         hit = actions.add(track, at_s, landmarks, zones)
         if hit:
-            flagged[track] = at_s + FLAG_S
-            at = emit({"t": at_s, "track": track, "event": f"model:{hit[0] or 'hide'}", "p": round(hit[1], 2)}, args.clip_start)
-            alert(track, at_s, f"{at} {model_text(hit[0], hit[1], track)}")
+            emit({"t": at_s, "track": track, "event": f"model:{hit[0] or 'hide'}", "p": round(hit[1], 2)}, args.clip_start)
+            # detect.py always has a shelf drawn, so a model hit is model_conceal (7): it needs a reach to make 10.
+            add_signal(track, at_s, "model_conceal", f" · {model_text(hit[0], hit[1], track)}")
 
     if args.show:
         # Resizable and small: with a screen: source the window must not cover the captured area.
@@ -193,12 +217,14 @@ def main() -> int:
 
     # The loop ends when the stream drops; windows/run.bat restarts the script, which reconnects.
     while ok:
+        started = clock() if clock else 0.0  # live: the next analysis is due 1 / --rate after this one *started*
         # Empty, still shop: skip the model. While anyone is tracked keep running it, a still shopper must not vanish.
         if motion.moved(frame) or len(detections):
             detections = tracker.update(detect_people(model, frame, args.conf))
             detections = detections[detections.tracker_id >= 0]  # -1 = not yet confirmed
         in_zone = zone.trigger(detections)
-        t = round(index / fps, 2)
+        # Live stream: the real clock (frames are skipped when the PC is slow); a file: frame index / fps.
+        t = round(clock(), 2) if clock else round(index / fps, 2)
         for track in sorted(int(t_id) for t_id, hit in zip(detections.tracker_id, in_zone) if hit):
             if track not in last_inside:
                 emit({"t": t, "track": track, "event": "enter"}, args.clip_start)
@@ -221,15 +247,17 @@ def main() -> int:
             hands, events = step_person(hands, landmarks, shelf, t * 1000, rules)
             people[track] = (hands, t)
             for side, event in events:
-                at = emit({"t": t, "track": track, "event": event, "hand": side}, args.clip_start)
-                if event.startswith("suspicious:"):
-                    flagged[track] = t + FLAG_S
-                    alert(track, t, f"{at} Сэжигтэй: бараагаа {PLACE_TEXT[event.split(':')[1]]} хийлээ (#{track})")
+                emit({"t": t, "track": track, "event": event, "hand": side}, args.clip_start)
+                signal = signal_from_event(event)
+                if signal:
+                    place = f" · бараагаа {PLACE_TEXT[event.split(':')[1]]} хийсэн" if event.startswith("suspicious:") else ""
+                    add_signal(track, t, signal, place)
             if actions:
                 # After the rules, so the model's alert can name the zone a hand is in (pocket / chest / bag).
                 watched[track] = (box, tuple(hand.zone for hand in hands.values()))
                 ask_model(track, t, landmarks, watched[track][1])
         people = {k: v for k, v in people.items() if t - v[1] <= FORGET_S}
+        scores = {k: v for k, v in scores.items() if v.entries and t * 1000 - v.entries[-1][2] <= 30_000}
         if actions:
             actions.forget(t, FORGET_S)
             at_shelf_s = {k: v for k, v in at_shelf_s.items() if t - v <= FORGET_S}
@@ -249,17 +277,48 @@ def main() -> int:
                     at = emit({"t": t, "track": track, "event": "watchlist", "name": hit[0], "score": round(hit[1], 2)}, args.clip_start)
                     notify(f"{at} Сэжигтэй этгээд: {hit[0]} ({hit[1]:.0%} төстэй)")
 
-        if args.show:
+        if args.show or args.live:
             view = sv.draw_polygon(frame.copy(), polygon, sv.Color.RED)
             ids = [int(i) for i in detections.tracker_id]
             colours = np.array([int(i in flagged) for i in ids], dtype=int)  # 0 normal (green), 1 suspicious (red)
-            texts = [person_label(i, i in flagged, actions.prob(i) if actions else None, cyrillic) for i in ids]
+            texts = [person_label(i, i in flagged, actions.prob(i) if actions else None, cyrillic)
+                     + (f" · оноо {sum(e[1] for e in scores[i].entries)}" if i in scores and cyrillic else "") for i in ids]
             view = box_annotator.annotate(view, detections, custom_color_lookup=colours)
             view = label_annotator.annotate(view, detections, texts, custom_color_lookup=colours)
+        if args.live:
+            ok_jpg, jpg = cv2.imencode(".jpg", view, [cv2.IMWRITE_JPEG_QUALITY, 80])
+            if ok_jpg:
+                tmp = args.live.with_suffix(".tmp")
+                tmp.write_bytes(jpg.tobytes())
+                try:
+                    os.replace(tmp, args.live)  # one rename: the monitor never reads half a picture
+                except OSError:
+                    pass  # the monitor has it open this instant: the next frame goes
+        if args.show:
             cv2.imshow("vision", view)
             # Q or the window's X: without the X check imshow would open the window again on the next frame.
             if cv2.waitKey(1) & 0xFF == ord("q") or cv2.getWindowProperty("vision", cv2.WND_PROP_VISIBLE) < 1:
                 break
+        if clock:
+            # Live: until the next analysis is due (1 / --rate after this one), read poses of the watched people on
+            # the newest frames at --pose-rate, evenly spread; nobody watched = just wait. Never behind the shop.
+            # From the start of this analysis, not its end: else every cycle waits the detector's time on top.
+            next_at = started + 1 / args.rate
+            while clock() < next_at:
+                if not (watched and actions and args.pose_rate > 0):
+                    time.sleep(max(0.0, min(next_at - clock(), 0.2)))
+                    continue
+                slot = clock() + 1 / args.pose_rate
+                got, between = cap.read()
+                if not got:
+                    break
+                at_s = round(clock(), 2)
+                for track, (box, zones) in watched.items():
+                    ask_model(track, at_s, poses.find(between, box), zones)
+                time.sleep(max(0.0, min(slot, next_at) - clock()))
+            ok, frame = cap.read()
+            index = round(clock() * fps)
+            continue
         for skipped in range(1, step):
             if not (watched and skipped in between_poses):
                 cap.grab()  # grab() skips a frame without decoding it, so skipping is cheap
@@ -268,8 +327,9 @@ def main() -> int:
             # again inside each watched person's last box, which is cheap next to the detector.
             got, between = cap.read()
             if got:
+                at_s = round(clock(), 2) if clock else round((index + skipped) / fps, 2)
                 for track, (box, zones) in watched.items():
-                    ask_model(track, round((index + skipped) / fps, 2), poses.find(between, box), zones)
+                    ask_model(track, at_s, poses.find(between, box), zones)
         ok, frame = cap.read()
         index += step
 

@@ -112,9 +112,9 @@ test('with no shelf drawn a model hit alerts on its own', () => {
   assert.ok(out.alerts >= 1);
 });
 
-test('beside a drawn shelf nobody reached, model hits only raise the score to 3', () => {
+test('beside a drawn shelf nobody reached, model hits only raise the score to 7', () => {
   const out = runFixture(toShelf({ x1: 0.0, y1: 0.0, x2: 0.08, y2: 0.08 }));
   assert.ok(out.hits >= 2);
   assert.equal(out.alerts, 0);
-  assert.equal(out.maxScore, 3);
+  assert.equal(out.maxScore, 7);
 });
