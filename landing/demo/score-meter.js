@@ -16,7 +16,8 @@ const SIGNAL_TEXT = {
 
 /** @param {ScoreAlert} alert @returns {string} */
 export function scoreAlertText(alert) {
-  return `Сэжгийн оноо ${alert.score}: ${[...new Set(alert.signals.map((s) => SIGNAL_TEXT[s]))].join(', ')}`;
+  // Only scores at the threshold (10+) alert, and the owner counts those as theft.
+  return `Хулгай (оноо ${alert.score}): ${[...new Set(alert.signals.map((s) => SIGNAL_TEXT[s]))].join(', ')}`;
 }
 
 /** @param {HTMLElement} el @param {number} threshold */

@@ -22,6 +22,6 @@ test('the log says when the trained model is in use', () => {
 });
 
 test('a score alert lists each sign once', () => {
-  assert.equal(scoreAlertText({ score: 4, signals: ['shelf_reach', 'model_conceal'] }), 'Сэжгийн оноо 4: тавиураас авсан, AI загвар нуух хөдөлгөөн харсан');
-  assert.equal(scoreAlertText({ score: 7, signals: ['model_conceal', 'model_alone'] }), 'Сэжгийн оноо 7: AI загвар нуух хөдөлгөөн харсан');
+  assert.equal(scoreAlertText({ score: 10, signals: ['shelf_reach', 'model_conceal'] }), 'Хулгай (оноо 10): тавиураас авсан, AI загвар нуух хөдөлгөөн харсан');
+  assert.equal(scoreAlertText({ score: 17, signals: ['model_conceal', 'model_alone'] }), 'Хулгай (оноо 17): AI загвар нуух хөдөлгөөн харсан');
 });

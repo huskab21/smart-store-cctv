@@ -13,9 +13,9 @@ function pose(noseRel) {
   return lms;
 }
 
-test('a conceal alone (3 points) only raises the score', () => {
+test('a conceal alone (7 points) only raises the score', () => {
   const out = stepSuspicion(createSuspicion(), pose(0), null, [{ type: 'suspicious', place: 'bag' }], 0);
-  assert.equal(out.score, 3);
+  assert.equal(out.score, 7);
   assert.equal(out.alert, null);
   assert.deepEqual(out.signals, ['shelf_to_conceal']);
 });
@@ -29,8 +29,8 @@ test('conceal + head turns reach the threshold and alert', () => {
     out = stepSuspicion(out.state, pose(rel), null, [], t);
     alert = alert ?? out.alert;
   }
-  assert.equal(out.score, 4);
-  assert.deepEqual(alert, { score: 4, signals: ['shelf_to_conceal', 'head_turn'] });
+  assert.equal(out.score, 10);
+  assert.deepEqual(alert, { score: 10, signals: ['shelf_to_conceal', 'head_turn'] });
 });
 
 test('events that are not signals add nothing', () => {
@@ -42,10 +42,10 @@ test('events that are not signals add nothing', () => {
 test('a model hit is model_alone with no shelf, model_conceal beside one', () => {
   const alone = stepSuspicion(createSuspicion(), pose(0), null, [], 0, true);
   assert.deepEqual(alone.signals, ['model_alone']);
-  assert.deepEqual(alone.alert, { score: 4, signals: ['model_alone'] });
+  assert.deepEqual(alone.alert, { score: 10, signals: ['model_alone'] });
   const shelf = [{ x: 0.7, y: 0.2 }, { x: 0.95, y: 0.2 }, { x: 0.95, y: 0.5 }];
   const beside = stepSuspicion(createSuspicion(), pose(0), shelf, [], 0, true);
   assert.deepEqual(beside.signals, ['model_conceal']);
-  assert.equal(beside.score, 3);
+  assert.equal(beside.score, 7);
   assert.equal(beside.alert, null);
 });

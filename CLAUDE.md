@@ -147,7 +147,7 @@ cd services/vision
 - Tried and dropped: a model that names the place (52 against 59 of 92, and taught on the lab set it called 102
   of 121 pocket windows and 45 of 56 chest windows of the internet clips "bag"), so an alert's place comes from
   the body zones; smoothing the box poses (no gain); slowed copies of the clips (no gain).
-- Demo score: the model alone gives 4 points when no shelf is drawn, 3 with a shelf (it then needs a reach or
+- Demo score (threshold 10 = theft, 2026-12-16): the model alone gives 10 points when no shelf is drawn, 7 with a shelf (it then needs a reach or
   another signal). Public clips are MPEG-4 Part 2, which browsers refuse: `web_clip.py` makes WebM copies.
 
 ## Fixed: hiding in a hoodie pocket showed as normal (theft-1)

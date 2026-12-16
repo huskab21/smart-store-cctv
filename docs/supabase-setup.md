@@ -1,0 +1,53 @@
+# Supabase: shelf pictures for training
+
+Each shelf check (every 10 min by default) sends the picture and a JSON of every shelf's reading to a private
+Supabase Storage bucket: `shelf-snapshots/<shop>/<YYYY-MM-DD>/<HHMMSS>.jpg` + `.json`. The JSON's `"label": null`
+is for the team to fill in (full / half / empty) before training. Code: `services/vision/cloud_upload.py`.
+
+## 1. Project (once, team side)
+
+1. https://supabase.com → Sign in → **New project** (region: Singapore or Tokyo, nearest to Mongolia).
+2. **Project Settings → API** (or **Connect**):
+   - **Project URL**: `https://<ref>.supabase.co`
+   - **Publishable key** (`sb_publishable_...`), or on older projects the **anon public** key.
+   Never put the **secret** / **service_role** key on a shop PC: it can read and delete everything.
+
+## 2. Bucket and policy (SQL Editor → New query → Run)
+
+```sql
+-- Private bucket: JPEG and JSON only, 2 MB a file.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('shelf-snapshots', 'shelf-snapshots', false, 2097152, array['image/jpeg', 'application/json'])
+on conflict (id) do nothing;
+
+-- Shop PCs (publishable/anon key) may only ADD files to this bucket: no list, read, overwrite or delete.
+create policy "shop PCs add shelf snapshots"
+on storage.objects for insert to anon
+with check (bucket_id = 'shelf-snapshots');
+```
+
+The team reads the pictures in the dashboard (Storage → shelf-snapshots) or with the secret key from the
+training machine, never from the shop PC.
+
+## 3. Shop PC
+
+Write `supabase.txt` next to `shelf.py` (installed app: `%LOCALAPPDATA%\SmartStore\Vision\supabase.txt`):
+
+```
+https://<ref>.supabase.co
+sb_publishable_...
+shop-name-in-latin       (optional, folder name; default: the PC's name)
+```
+
+Check it: `python\python.exe cloud_upload.py` → `upload OK`. shelf.py reads the file at every check, so no restart
+is needed. No internet: pairs wait in `upload_queue\` (newest 300 kept) and go with a later check.
+
+## Size
+
+A 800×448 DVR substream picture is ~60 KB: 144 checks a day ≈ 9 MB a day ≈ 270 MB a month per camera.
+The free plan has 1 GB of storage: download and clear old days, or move to Pro, before ~3 months.
+
+## Privacy
+
+Pictures show customers and staff. Before turning this on: the owner's written consent and a sign at the door
+(docs/pilot/consent.md); keep only what training needs and delete the rest.

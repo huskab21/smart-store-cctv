@@ -9,19 +9,22 @@
  * @typedef {{score: number, signals: Signal[]}} ScoreAlert
  */
 
+// 10 points or more in the window = theft (owner's rule, 2026-12-16); under 10 nothing is reported as theft.
+// The points are the old 1 / 3 / 4 scale moved to 3 / 7 / 10, which keeps every alert decision of the old
+// threshold 4: one sign 3, three small signs 9, conceal alone 7 stay under; reach + conceal 10, four small signs 12 reach it.
 export const SCORE_DEFAULTS = Object.freeze({
   scoreWindowMs: 30_000,
-  alertThreshold: 4,
+  alertThreshold: 10,
   alertCooldownMs: 20_000,
   signalCooldownMs: 10_000,
-  ptsShelfReach: 1,
-  ptsShelfConceal: 3,
-  ptsShelfLoiter: 1,
-  ptsHeadTurn: 1,
-  ptsCrouch: 1,
-  ptsExitNoCheckout: 3,
-  ptsModelConceal: 3, // the action model saw a hiding movement, shelf drawn: still needs a reach to the shelf (or another signal)
-  ptsModelAlone: 4, // same with no shelf drawn: the model is the only detector, so it alerts on its own
+  ptsShelfReach: 3,
+  ptsShelfConceal: 7,
+  ptsShelfLoiter: 3,
+  ptsHeadTurn: 3,
+  ptsCrouch: 3,
+  ptsExitNoCheckout: 7,
+  ptsModelConceal: 7, // the action model saw a hiding movement, shelf drawn: still needs a reach to the shelf (or another signal)
+  ptsModelAlone: 10, // same with no shelf drawn: the model is the only detector, so it alerts on its own
 });
 
 /** @param {Signal} signal @param {typeof SCORE_DEFAULTS} cfg @returns {number} */
