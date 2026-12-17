@@ -26,6 +26,28 @@ on storage.objects for insert to anon
 with check (bucket_id = 'shelf-snapshots');
 ```
 
+### Suspicious-moment clips (`event_clips.py`)
+
+`detect.py` (and so `multi_cam.py`) cuts 20 s around each moment that reaches 7 points (a hiding move or the
+action model; 10 is theft) from the DVR's own recording and sends it to a second bucket, with the same key:
+`event-clips/<shop>/<YYYY-MM-DD>/ch<N>-<HHMMSS>-<track>.mp4` + `.json` (`"label": null`, to fill in). Needs ffmpeg on
+the shop PC (`winget install ffmpeg`) and a Dahua live URL in `camera.txt`; at most one clip per person a minute and
+100 a day per camera.
+
+```sql
+-- Private bucket: MP4 and JSON only, 10 MB a file (a 20 s substream clip is ~1-2 MB).
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('event-clips', 'event-clips', false, 10485760, array['video/mp4', 'application/json'])
+on conflict (id) do nothing;
+
+create policy "shop PCs add event clips"
+on storage.objects for insert to anon
+with check (bucket_id = 'event-clips');
+```
+
+A stretch of one channel, kept on the shop PC only (not uploaded): `python event_clips.py 2026-12-16T10:00:00 3600
+--channel 1` writes `clips/ch1-20261216-100000.mp4` (an hour takes about an hour; `--main` for the sharper stream).
+
 The team reads the pictures in the dashboard (Storage → shelf-snapshots) or with the secret key from the
 training machine, never from the shop PC.
 
@@ -46,6 +68,8 @@ is needed. No internet: pairs wait in `upload_queue\` (newest 300 kept) and go w
 
 A 800×448 DVR substream picture is ~60 KB: 144 checks a day ≈ 9 MB a day ≈ 270 MB a month per camera.
 The free plan has 1 GB of storage: download and clear old days, or move to Pro, before ~3 months.
+
+Clips: ~1.5 MB each; 30 a day ≈ 1.4 GB a month, more than the free plan holds. Download and delete, or Pro.
 
 ## Privacy
 

@@ -21,6 +21,7 @@ from trackers import ByteTrackTracker
 from action_watch import ActionWatch
 from alerts import notify
 from detector import MotionGate, detect_people, load_detector
+from event_clips import CLIP_SCORE, EventClips
 from faces import FaceWatch
 from labels import FLAG_S, annotators, person_label
 
@@ -182,6 +183,11 @@ def main() -> int:
     if actions:
         actions.aspect = width / height
 
+    # Live Dahua stream + supabase.txt + ffmpeg: suspicious moments go to Supabase as clips cut from the DVR.
+    clips = EventClips.start(args.source, args.camera) if clock else None
+    if clips:
+        print(f"event clips: score {CLIP_SCORE}+ -> Supabase bucket event-clips", file=sys.stderr)
+
     alerted: dict = {}  # track id -> time (s) of its last popup / Telegram message
     scores: dict = {}  # track id -> ScoreState (score.py): only 10+ points in 30 s is theft and alerts
 
@@ -197,6 +203,8 @@ def main() -> int:
         """Adds a signal's points; a rule or model event under 10 points only goes to the log, never as theft."""
         state, score, hit = step_score(scores.get(track, ScoreState()), [signal], at_s * 1000)
         scores[track] = state
+        if clips and score >= CLIP_SCORE:
+            clips.event(track, score, list(dict.fromkeys(e[0] for e in state.entries)))
         if hit:
             flagged[track] = at_s + FLAG_S
             at = emit({"t": at_s, "track": track, "event": "theft", "score": hit["score"], "signals": hit["signals"]}, args.clip_start)
