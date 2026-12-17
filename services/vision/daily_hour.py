@@ -7,7 +7,7 @@ Picks the hour inside WINDOW with the most people walking in (the "enter" lines 
 when the log has none), cuts it from the DVR's recording in SEGMENT_S pieces (the free plan takes at most 50 MB a
 file) with ffmpeg, without decoding, and uploads them to the private bucket daily-hours:
     daily-hours/<shop>/<YYYY-MM-DD>/ch1-1830-00.mp4 ... ch1-1830-11.mp4, each with a .json
-Times are the shop's (this PC's clock); the DVR is asked in its own time (event_clips.dvr_clock). Copying an hour
+Times are the shop's (this PC's clock); the DVR is asked in its own time (dvr_clips.dvr_clock). Copying an hour
 takes about an hour. Pieces that do not go up (no internet) wait in hour_queue/ and go with the next run.
 windows/daily-hour.bat runs it; Task Scheduler starts it at 20:40 and at log-in (docs/supabase-setup.md).
 The team downloads and deletes with fetch_hours.py.
@@ -23,7 +23,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from cloud_upload import load_config
-from event_clips import cut, dvr_clock, playback_url, queue_clip, send_queue
+from dvr_clips import cut, dvr_clock, playback_url, queue_clip, send_queue
 from multi_cam import channel_url
 
 APP = Path(__file__).resolve().parent

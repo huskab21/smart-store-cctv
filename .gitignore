@@ -68,7 +68,6 @@ services/vision/zones/
 services/vision/zone-*.json
 services/vision/live/
 services/vision/upload_queue/
-services/vision/clip_queue/
 services/vision/hour_queue/
 services/vision/daily_hour_done.txt
 services/vision/backup/

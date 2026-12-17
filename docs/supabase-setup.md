@@ -26,35 +26,13 @@ on storage.objects for insert to anon
 with check (bucket_id = 'shelf-snapshots');
 ```
 
-### Suspicious-moment clips (`event_clips.py`)
-
-`detect.py` (and so `multi_cam.py`) cuts 20 s around each moment that reaches 7 points (a hiding move or the
-action model; 10 is theft) from the DVR's own recording and sends it to a second bucket, with the same key:
-`event-clips/<shop>/<YYYY-MM-DD>/ch<N>-<HHMMSS>-<track>.mp4` + `.json` (`"label": null`, to fill in). Needs ffmpeg on
-the shop PC (`winget install ffmpeg`) and a Dahua live URL in `camera.txt`; at most one clip per person a minute and
-100 a day per camera.
-
-```sql
--- Private bucket: MP4 and JSON only, 10 MB a file (a 20 s substream clip is ~1-2 MB).
-insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-values ('event-clips', 'event-clips', false, 10485760, array['video/mp4', 'application/json'])
-on conflict (id) do nothing;
-
-create policy "shop PCs add event clips"
-on storage.objects for insert to anon
-with check (bucket_id = 'event-clips');
-```
-
-Clock: the DVR's clock often differs from the PC's. The clip is asked for in the DVR's time, read from the DVR
-(`/cgi-bin/global.cgi?action=getCurrentTime`, same login as RTSP) once an hour; the log says
-`DVR clock is +200 s from this PC's`, and each clip's JSON keeps `dvr_offset_s`. If the DVR does not answer, the PC's
-time is used and clips may miss: then set the DVR to NTP (Main menu → Setting → System → General → Date&Time).
-
 ### One evening hour a day (`daily_hour.py`, two-week pilot from 2026-12-17)
 
 Every evening the shop PC cuts the busiest hour of 18:00-20:00 on camera 1 (most "enter" lines in
 `logs/detect-ch1.log`; 18:30-19:30 when there are none) from the DVR's recording, in twelve 5-minute pieces, and
-sends them to a third bucket. The team downloads them to `data/samples/shop/` and deletes them in Supabase, so the
+sends them to a second bucket. The hour is asked in the DVR's own time (read from the DVR,
+`/cgi-bin/global.cgi?action=getCurrentTime`, same login as RTSP), so a DVR clock that is off does not matter; if the
+DVR does not answer, the PC's time is used (then set the DVR to NTP: Setting → System → General → Date&Time). The team downloads them to `data/samples/shop/` and deletes them in Supabase, so the
 bucket holds about one day (~115-230 MB on the substream).
 
 ```sql
@@ -104,8 +82,6 @@ is needed. No internet: pairs wait in `upload_queue\` (newest 300 kept) and go w
 
 A 800×448 DVR substream picture is ~60 KB: 144 checks a day ≈ 9 MB a day ≈ 270 MB a month per camera.
 The free plan has 1 GB of storage: download and clear old days, or move to Pro, before ~3 months.
-
-Clips: ~1.5 MB each; 30 a day ≈ 1.4 GB a month, more than the free plan holds. Download and delete, or Pro.
 
 ## Privacy
 

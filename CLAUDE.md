@@ -24,10 +24,9 @@ decisions live here and in PRs. Update this file in the PR that changes a decisi
   Cloud option (no box in the shop): the DVR registers to our server over ISUP 5.0 (gateway not written yet, needs
   Hikvision's TPP SDK) and drops event clips in `inbox/`; `clip_worker.py` runs `detect.py --clip-start` on each,
   deletes clips with nothing suspicious, keeps the rest `--keep-days` 30; `dashboard.py` is the owner's page.
-  `event_clips.py`: a moment of 7+ points -> 20 s cut from the Dahua DVR's recording (ffmpeg, no decoding) ->
-  Supabase bucket `event-clips`, asked in the DVR's own time (read from the DVR hourly) (owner agreed to clips leaving the shop, 2026-12-17; `docs/supabase-setup.md`).
   `daily_hour.py` (shop PC, Task Scheduler 20:40): the busiest hour of 18:00-20:00 on camera 1 -> bucket `daily-hours`
-  in 5-min pieces; `fetch_hours.py` (team Mac, secret key in `.env.local`) -> `data/samples/shop/`, then deletes them.
+  in 5-min pieces cut by `dvr_clips.py` (ffmpeg, DVR's own time; owner agreed to footage leaving the shop,
+  2026-12-17); `fetch_hours.py` (team Mac, secret key in `.env.local`) -> `data/samples/shop/`, then deletes them.
   `alerts.py` sends Telegram when `TELEGRAM_BOT_TOKEN`/`TELEGRAM_CHAT_ID` are set, popup only on a PC with a screen.
   Action model: `train.py` (labelled clips → model), `action_features.py` / `action_model.py` / `action_watch.py`
   (the same maths as the browser's `action-*.js`; `make_fixture.py` writes the test fixture both sides check),
@@ -54,7 +53,7 @@ decisions live here and in PRs. Update this file in the PR that changes a decisi
 ```bash
 node --test landing/demo/*.test.js landing/shelf/*.test.js tools/*.test.mjs
 (cd landing && npm run lint && npm run build)
-cd services/vision && .venv/bin/python -m unittest test_faces test_detect test_rules test_actions test_cloud test_action_model test_train test_updater test_shelf test_cloud_upload test_event_clips test_daily_hour
+cd services/vision && .venv/bin/python -m unittest test_faces test_detect test_rules test_actions test_cloud test_action_model test_train test_updater test_shelf test_cloud_upload test_dvr_clips test_daily_hour
 ```
 
 On Windows the Python is `.venv/Scripts/python` (Git Bash) and `data/` is a plain folder unless you link it.
