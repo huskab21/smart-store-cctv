@@ -34,16 +34,13 @@ export default function ContactForm() {
 
   const onSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!location) {
-      setError("Газрын зураг дээр дэлгүүрийнхээ байршлыг тэмдэглэнэ үү.");
+    const draft = Object.fromEntries(new FormData(e.currentTarget)) as Draft;
+    if (!location && !draft.address?.trim()) {
+      setError("Хаягаа бичих эсвэл газрын зураг дээр байршлаа тэмдэглэнэ үү.");
       return;
     }
     setError("");
-    const draft: Draft = {
-      ...(Object.fromEntries(new FormData(e.currentTarget)) as Draft),
-      lat: String(location.lat),
-      lng: String(location.lng),
-    };
+    if (location) Object.assign(draft, { lat: String(location.lat), lng: String(location.lng) });
     if (isSignedIn) {
       startTransition(() => formAction(toFormData(draft)));
       return;
@@ -77,8 +74,8 @@ export default function ContactForm() {
         <input type="text" name="shop" required maxLength={120} placeholder="жишээ: Нарны хүнс" />
       </label>
       <label>
-        Хаяг
-        <input type="text" name="address" required maxLength={200} placeholder="жишээ: БЗД, 13-р хороо, 5-р байрны 1 давхар" />
+        Хаяг (байршлаа тэмдэглэсэн бол заавал биш)
+        <input type="text" name="address" maxLength={200} placeholder="жишээ: БЗД, 13-р хороо, 5-р байрны 1 давхар" />
       </label>
       <div className="form-label">
         Байршил
