@@ -45,8 +45,10 @@ on storage.objects for insert to anon
 with check (bucket_id = 'event-clips');
 ```
 
-A stretch of one channel, kept on the shop PC only (not uploaded): `python event_clips.py 2026-12-16T10:00:00 3600
---channel 1` writes `clips/ch1-20261216-100000.mp4` (an hour takes about an hour; `--main` for the sharper stream).
+Clock: the DVR's clock often differs from the PC's. The clip is asked for in the DVR's time, read from the DVR
+(`/cgi-bin/global.cgi?action=getCurrentTime`, same login as RTSP) once an hour; the log says
+`DVR clock is +200 s from this PC's`, and each clip's JSON keeps `dvr_offset_s`. If the DVR does not answer, the PC's
+time is used and clips may miss: then set the DVR to NTP (Main menu → Setting → System → General → Date&Time).
 
 The team reads the pictures in the dashboard (Storage → shelf-snapshots) or with the secret key from the
 training machine, never from the shop PC.

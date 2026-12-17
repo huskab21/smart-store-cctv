@@ -6,7 +6,7 @@
 import tempfile
 import unittest
 import urllib.error
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -22,13 +22,48 @@ class PlaybackUrl(unittest.TestCase):
         self.assertEqual(url, "rtsp://u:p@192.168.1.107:554/cam/playback?channel=1&subtype=1"
                               "&starttime=2026_12_16_09_59_50&endtime=2026_12_16_10_00_10")
 
-    def test_channel_and_main_stream(self):
-        url = ec.playback_url(LIVE, datetime(2026, 12, 16, 10), 3600, channel=5, main=True)
-        self.assertIn("channel=5&subtype=0&starttime=2026_12_16_10_00_00&endtime=2026_12_16_11_00_00", url)
 
     def test_other_dvrs_are_refused(self):
         with self.assertRaises(ValueError):
             ec.playback_url("rtsp://u:p@10.0.0.2:554/Streaming/Channels/101", datetime(2026, 12, 16), 20)
+
+
+class DvrClock(unittest.TestCase):
+    def reply(self, body):
+        opener = mock.Mock()
+        opener.open.return_value.__enter__ = lambda me: mock.Mock(read=lambda n: body)
+        opener.open.return_value.__exit__ = lambda me, *a: None
+        return mock.patch.object(ec.urllib.request, "build_opener", lambda *h: opener)
+
+    def test_reads_the_dahua_time(self):
+        with self.reply(b"result=2026-12-17 11:52:07\r\n"):
+            self.assertEqual(ec.dvr_clock(LIVE), datetime(2026, 12, 17, 11, 52, 7))
+
+    def test_no_answer_is_none(self):
+        with self.reply(b"Error\r\nBad Request!\r\n"):
+            self.assertIsNone(ec.dvr_clock(LIVE))
+        def fail(*a, **k):
+            raise urllib.error.URLError("no route")
+        with mock.patch.object(ec.urllib.request, "build_opener", lambda *h: mock.Mock(open=fail)):
+            self.assertIsNone(ec.dvr_clock(LIVE))
+
+    def test_clip_is_asked_in_dvr_time(self):
+        clips = ec.EventClips(LIVE, "1", CFG)
+        urls = []
+        at = datetime(2026, 12, 17, 10, 0, 0)
+        dvr = datetime.now() + timedelta(minutes=3, seconds=20)  # the DVR runs 3:20 ahead
+        with mock.patch.object(ec, "dvr_clock", lambda live: dvr), mock.patch.object(ec.time, "sleep", lambda s: None), \
+                mock.patch.object(ec, "cut", lambda url, seconds, out: urls.append(url) and False):
+            clips._save(at, 3, 7, [])
+        self.assertIn("starttime=2026_12_17_10_03_10&endtime=2026_12_17_10_03_30", urls[0])
+
+    def test_clock_read_once_an_hour(self):
+        clips = ec.EventClips(LIVE, "1", CFG)
+        reads = []
+        with mock.patch.object(ec, "dvr_clock", lambda live: reads.append(1)):
+            clips.dvr_offset()
+            clips.dvr_offset()
+        self.assertEqual(len(reads), 1)
 
 
 class Start(unittest.TestCase):

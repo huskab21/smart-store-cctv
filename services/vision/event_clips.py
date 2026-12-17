@@ -7,14 +7,11 @@ bucket event-clips:
     event-clips/<shop>/<YYYY-MM-DD>/ch<N>-<HHMMSS>-<track>.mp4 and .json ("label": null, for the team to fill in)
 On only with supabase.txt (cloud_upload.py), ffmpeg on PATH and a Dahua live URL
 (rtsp://.../cam/realmonitor?channel=N&subtype=M); otherwise detect.py runs as before. The bucket and its policy:
-docs/supabase-setup.md. The clip times are this PC's clock: keep the DVR's clock right (NTP) or the clip misses.
-
-By hand, a stretch of one channel saved on this PC only (nothing is uploaded):
-    python event_clips.py 2026-12-16T10:00:00 3600 --channel 1          # -> clips/ch1-20261216-100000.mp4
-    python event_clips.py 2026-12-16T10:00:00 3600 --channel 1 --main   # main stream: sharper, ~5x bigger
+docs/supabase-setup.md.
+The DVR's clock is often off from this PC's: the clip is asked for in the DVR's time, read from the DVR itself
+(Dahua HTTP API, same login as RTSP) once an hour; if the DVR does not answer, this PC's time is used as is.
 """
 
-import argparse
 import json
 import re
 import shutil
@@ -23,6 +20,8 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
+import urllib.request
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -36,21 +35,36 @@ BEFORE_S, AFTER_S = 10, 10
 DVR_LAG_S = 20  # the DVR writes its recording in blocks: asking for the last seconds at once gets a short clip
 CLIP_SCORE = 7  # a hiding move or the action model (score.py); 10 is theft
 TRACK_GAP_S = 60  # one clip per person a minute
+CLOCK_EVERY_S = 3600  # how often the DVR's clock is read again
 DAY_MAX = 100  # clips a day per camera: the free plan's 1 GB holds about a week of a busy camera at this cap
 _lock = threading.Lock()  # one upload run at a time
 
 
-def playback_url(live: str, start: datetime, seconds: float, channel: int | None = None, main: bool = False) -> str:
-    """The Dahua playback URL of the live one: same login and channel, from start for seconds."""
+def playback_url(live: str, start: datetime, seconds: float) -> str:
+    """The Dahua playback URL of the live one: same login, channel and stream, from start (DVR time) for seconds."""
     if "/cam/realmonitor" not in live:
         raise ValueError("not a Dahua live URL (.../cam/realmonitor?channel=N&subtype=M)")
     url = live.replace("/cam/realmonitor", "/cam/playback")
-    if channel is not None:
-        url = re.sub(r"channel=\d+", f"channel={channel}", url)
-    if main:
-        url = re.sub(r"subtype=\d+", "subtype=0", url)
     end = start + timedelta(seconds=seconds)
     return f"{url}{'&' if '?' in url else '?'}starttime={start:%Y_%m_%d_%H_%M_%S}&endtime={end:%Y_%m_%d_%H_%M_%S}"
+
+
+def dvr_clock(live: str, timeout: float = 5) -> datetime | None:
+    """The DVR's own time from its HTTP API (port 80, the RTSP URL's login), or None when it does not answer."""
+    parts = urllib.parse.urlsplit(live)
+    if not parts.hostname:
+        return None
+    base = f"http://{parts.hostname}"
+    logins = urllib.request.HTTPPasswordMgrWithDefaultRealm()
+    logins.add_password(None, base, urllib.parse.unquote(parts.username or ""), urllib.parse.unquote(parts.password or ""))
+    opener = urllib.request.build_opener(urllib.request.HTTPDigestAuthHandler(logins))
+    try:
+        with opener.open(f"{base}/cgi-bin/global.cgi?action=getCurrentTime", timeout=timeout) as reply:
+            text = reply.read(200).decode(errors="replace")
+    except (OSError, ValueError):  # URLError, HTTPError (wrong login), timeout
+        return None
+    found = re.search(r"result=(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)", text)
+    return datetime.strptime(found.group(1), "%Y-%m-%d %H:%M:%S") if found else None
 
 
 def cut(url: str, seconds: float, out: Path) -> bool:
@@ -109,6 +123,19 @@ class EventClips:
         self.live, self.camera, self.cfg = live, camera, {**cfg, "bucket": BUCKET}
         self.last: dict = {}  # track id -> time.monotonic() of its last clip
         self.day, self.count = "", 0
+        self.offset, self.offset_read = timedelta(0), -1e9  # DVR time - this PC's time; when it was last read
+
+    def dvr_offset(self) -> timedelta:
+        """DVR time - this PC's time, read from the DVR at most once an hour; the last known one if it does not answer."""
+        if time.monotonic() - self.offset_read >= CLOCK_EVERY_S:
+            self.offset_read = time.monotonic()
+            clock = dvr_clock(self.live)
+            if clock is None:
+                print("event clip: cannot read the DVR's clock, using this PC's (clips may miss the moment)", file=sys.stderr)
+            else:
+                self.offset = timedelta(seconds=round((clock - datetime.now()).total_seconds()))
+                print(f"event clip: DVR clock is {self.offset.total_seconds():+.0f} s from this PC's", file=sys.stderr)
+        return self.offset
 
     @classmethod
     def start(cls, source: str, camera: str) -> "EventClips | None":
@@ -137,7 +164,8 @@ class EventClips:
 
     def _save(self, at: datetime, track: int, score: int, signals: list[str]) -> None:
         time.sleep(AFTER_S + DVR_LAG_S)
-        start, seconds = at - timedelta(seconds=BEFORE_S), BEFORE_S + AFTER_S
+        offset = self.dvr_offset()
+        start, seconds = at + offset - timedelta(seconds=BEFORE_S), BEFORE_S + AFTER_S
         name = f"ch{self.camera or 'x'}-{at:%H%M%S}-{track}"
         mp4 = QUEUE / f"{at:%Y%m%d}-{name}.mp4"
         if not cut(playback_url(self.live, start, seconds), seconds, mp4):
@@ -145,34 +173,8 @@ class EventClips:
             return
         queue_clip(mp4, {"path": f"{self.cfg['shop']}/{at:%Y-%m-%d}/{name}", "shop": self.cfg["shop"],
                          "camera": self.camera, "track": track, "at": at.isoformat(timespec="seconds"),
-                         "clip_start": start.isoformat(timespec="seconds"), "seconds": seconds,
+                         "clip_start_dvr": start.isoformat(timespec="seconds"), "seconds": seconds,
+                         "dvr_offset_s": offset.total_seconds(),
                          "score": score, "signals": signals, "label": None})
         _send(self.cfg)
 
-
-def main() -> int:
-    ap = argparse.ArgumentParser(description="Save a stretch of one DVR channel's recording on this PC.")
-    ap.add_argument("start", type=datetime.fromisoformat, help="DVR time, e.g. 2026-12-16T10:00:00")
-    ap.add_argument("seconds", type=float, help="how long, e.g. 3600 for an hour")
-    ap.add_argument("--channel", type=int, help="DVR channel (default: the one in camera.txt)")
-    ap.add_argument("--main", action="store_true", help="main stream (subtype=0) instead of camera.txt's")
-    ap.add_argument("--camera-file", type=Path, default=APP / "camera.txt", help="file with the live RTSP URL")
-    ap.add_argument("--out", type=Path, help="MP4 to write (default: clips/ch<N>-<start>.mp4)")
-    args = ap.parse_args()
-    if not shutil.which("ffmpeg"):
-        print("ffmpeg is not on PATH (Windows: winget install ffmpeg)", file=sys.stderr)
-        return 1
-    live = args.camera_file.read_text(encoding="utf-8").strip()
-    url = playback_url(live, args.start, args.seconds, args.channel, args.main)
-    channel = args.channel or (re.findall(r"channel=(\d+)", live) or ["x"])[0]
-    out = args.out or APP / "clips" / f"ch{channel}-{args.start:%Y%m%d-%H%M%S}.mp4"
-    print(f"copying {args.seconds:.0f} s of channel {channel} from {args.start} (takes about as long) -> {out}")
-    if not cut(url, args.seconds, out):
-        print("failed: is the DVR reachable, and did it record then?", file=sys.stderr)
-        return 1
-    print(f"saved {out} ({out.stat().st_size / 1e6:.1f} MB)")
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())

@@ -25,7 +25,7 @@ decisions live here and in PRs. Update this file in the PR that changes a decisi
   Hikvision's TPP SDK) and drops event clips in `inbox/`; `clip_worker.py` runs `detect.py --clip-start` on each,
   deletes clips with nothing suspicious, keeps the rest `--keep-days` 30; `dashboard.py` is the owner's page.
   `event_clips.py`: a moment of 7+ points -> 20 s cut from the Dahua DVR's recording (ffmpeg, no decoding) ->
-  Supabase bucket `event-clips` (owner agreed to clips leaving the shop, 2026-12-17; `docs/supabase-setup.md`).
+  Supabase bucket `event-clips`, asked in the DVR's own time (read from the DVR hourly) (owner agreed to clips leaving the shop, 2026-12-17; `docs/supabase-setup.md`).
   `alerts.py` sends Telegram when `TELEGRAM_BOT_TOKEN`/`TELEGRAM_CHAT_ID` are set, popup only on a PC with a screen.
   Action model: `train.py` (labelled clips → model), `action_features.py` / `action_model.py` / `action_watch.py`
   (the same maths as the browser's `action-*.js`; `make_fixture.py` writes the test fixture both sides check),
