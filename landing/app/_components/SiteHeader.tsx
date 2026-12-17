@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { Show, SignInButton, UserButton } from "@clerk/nextjs";
 
 const NAV = [
   { id: "problem", label: "Асуудал" },
@@ -54,9 +55,23 @@ export default function SiteHeader() {
       </div>
       <header className="header">
         <div className="wrap header-in">
-          <a href="#home" className="logo">
-            <span className="logo-dot"></span>Смарт<em>Кам</em>
-          </a>
+          <div className="header-left">
+            <a href="#home" className="logo">
+              <span className="logo-dot"></span>Смарт<em>Кам</em>
+            </a>
+            <Show when="signed-in">
+              <UserButton showName appearance={{ elements: { userButtonOuterIdentifier: { color: "var(--text)" } } }}>
+                <UserButton.MenuItems>
+                  <UserButton.Link label="Миний дэлгүүр" labelIcon={<span aria-hidden="true">🏪</span>} href="/my-shop/" />
+                </UserButton.MenuItems>
+              </UserButton>
+            </Show>
+            <Show when="signed-out">
+              <SignInButton mode="modal">
+                <button className="signin-btn">Нэвтрэх</button>
+              </SignInButton>
+            </Show>
+          </div>
           <nav className={`top-nav${open ? " open" : ""}`}>
             {NAV.map(({ id, label }) => (
               <a

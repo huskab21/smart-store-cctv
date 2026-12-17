@@ -35,6 +35,9 @@ export const metadata: Metadata = {
     "Дэлгүүрийн AI камер: сэжигтэй үйлдэл, өмнө тэмдэглэсэн хүн, тавиур дээрх барааны үлдэгдлийг шууд мэдэгдэнэ.",
 };
 
+// Only the user menu's own items; the rest of Clerk's UI stays in English.
+const CLERK_TEXT = { userButton: { action__manageAccount: "Бүртгэл", action__signOut: "Гарах" } };
+
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
@@ -42,7 +45,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       className={`${inter.variable} ${interTight.variable} ${instrumentSerif.variable} ${jetbrainsMono.variable}`}
     >
       <body>
-        <ClerkProvider>{children}</ClerkProvider>
+        <ClerkProvider localization={CLERK_TEXT}>{children}</ClerkProvider>
       </body>
     </html>
   );
