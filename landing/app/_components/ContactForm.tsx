@@ -32,6 +32,11 @@ export default function ContactForm() {
     startTransition(() => formAction(toFormData(JSON.parse(saved) as Draft)));
   }, [isSignedIn, formAction]);
 
+  // Pull the new firstName into the header right away.
+  useEffect(() => {
+    if (state.ok) clerk.user?.reload().catch(() => {});
+  }, [state.ok, clerk]);
+
   const onSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const draft = Object.fromEntries(new FormData(e.currentTarget)) as Draft;
