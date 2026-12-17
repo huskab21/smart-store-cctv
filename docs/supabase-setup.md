@@ -50,6 +50,40 @@ Clock: the DVR's clock often differs from the PC's. The clip is asked for in the
 `DVR clock is +200 s from this PC's`, and each clip's JSON keeps `dvr_offset_s`. If the DVR does not answer, the PC's
 time is used and clips may miss: then set the DVR to NTP (Main menu → Setting → System → General → Date&Time).
 
+### One evening hour a day (`daily_hour.py`, two-week pilot from 2026-12-17)
+
+Every evening the shop PC cuts the busiest hour of 18:00-20:00 on camera 1 (most "enter" lines in
+`logs/detect-ch1.log`; 18:30-19:30 when there are none) from the DVR's recording, in twelve 5-minute pieces, and
+sends them to a third bucket. The team downloads them to `data/samples/shop/` and deletes them in Supabase, so the
+bucket holds about one day (~115-230 MB on the substream).
+
+```sql
+-- Private bucket: MP4 and JSON only, 50 MB a file (the free plan's limit; a 5-minute substream piece is ~10-20 MB).
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('daily-hours', 'daily-hours', false, 52428800, array['video/mp4', 'application/json'])
+on conflict (id) do nothing;
+
+create policy "shop PCs add daily hours"
+on storage.objects for insert to anon
+with check (bucket_id = 'daily-hours');
+```
+
+Shop PC, once (Command Prompt in `services\vision`; the theft watch's own copy, next to its `camera.txt`; copy
+`supabase.txt` there if it is only in `%LOCALAPPDATA%\SmartStore\Vision`):
+
+```bat
+schtasks /create /tn "Smart Store hour" /sc daily /st 20:40 /tr "\"%CD%\windows\daily-hour.bat\""
+schtasks /create /tn "Smart Store hour login" /sc onlogon /delay 0005:00 /tr "\"%CD%\windows\daily-hour.bat\""
+schtasks /run /tn "Smart Store hour"
+```
+
+The last line sends yesterday's evening at once; `logs\daily_hour.log` shows each piece. After the pilot:
+`schtasks /delete /tn "Smart Store hour" /f` and the same for "Smart Store hour login".
+
+Team Mac: the secret key in `services/vision/.env.local` (git-ignored; `SUPABASE_URL=...`, `SUPABASE_SECRET_KEY=...`),
+then `.venv/bin/python fetch_hours.py` once a day. A piece is deleted in Supabase only after it is on disk at full size.
+The free plan lets about 5 GB a month be downloaded: one hour a day for two weeks is 2-3 GB.
+
 The team reads the pictures in the dashboard (Storage → shelf-snapshots) or with the secret key from the
 training machine, never from the shop PC.
 

@@ -82,18 +82,19 @@ def cut(url: str, seconds: float, out: Path) -> bool:
     return done.returncode == 0 and out.exists() and out.stat().st_size > 0
 
 
-def queue_clip(mp4: Path, meta: dict) -> None:
-    """The clip is already in QUEUE; writes its JSON and drops the oldest beyond QUEUE_MAX."""
+def queue_clip(mp4: Path, meta: dict, queue: Path | None = None) -> None:
+    """The clip is already in the queue folder; writes its JSON and drops the oldest beyond QUEUE_MAX."""
     mp4.with_suffix(".json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
-    for old in sorted(QUEUE.glob("*.json"))[:-QUEUE_MAX]:
+    for old in sorted((queue or QUEUE).glob("*.json"))[:-QUEUE_MAX]:
         old.unlink(missing_ok=True)
         old.with_suffix(".mp4").unlink(missing_ok=True)
 
 
-def send_queue(cfg: dict) -> int:
+def send_queue(cfg: dict, queue: Path | None = None) -> int:
     """Uploads queued clips oldest first; stops at the first failure (still offline). Returns how many went."""
+    queue = queue or QUEUE
     sent = 0
-    for meta_file in sorted(QUEUE.glob("*.json")) if QUEUE.exists() else []:
+    for meta_file in sorted(queue.glob("*.json")) if queue.exists() else []:
         mp4 = meta_file.with_suffix(".mp4")
         meta = json.loads(meta_file.read_text(encoding="utf-8"))
         if mp4.exists():
