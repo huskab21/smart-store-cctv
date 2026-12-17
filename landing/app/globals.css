@@ -110,6 +110,9 @@ ul, ol { list-style: none; }
   border-bottom: 1px solid var(--line);
 }
 .header-in { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-top: 16px; padding-bottom: 16px; }
+.header-left { display: flex; align-items: center; gap: 16px; }
+.signin-btn { background: none; border: 0; color: inherit; font: inherit; font-size: 15px; opacity: 0.75; cursor: pointer; }
+.signin-btn:hover { opacity: 1; }
 .logo { display: inline-flex; align-items: center; gap: 10px; font-family: var(--font-inter-tight), sans-serif; font-weight: 700; font-size: 22px; letter-spacing: -0.03em; }
 .logo em { font-size: 1.1em; }
 .logo-dot {
@@ -657,3 +660,13 @@ html.sidebar-hidden { overflow: hidden; }
   font-family: var(--font-mono), monospace; font-size: 12px; line-height: 1.5;
   background: rgba(8, 9, 11, 0.92); color: var(--accent); border: 1px solid var(--accent); border-radius: 8px; padding: 10px 12px;
 }
+
+/* /my-shop */
+.my-shop { padding-top: 48px; padding-bottom: 96px; max-width: 720px; }
+.my-shop .back-link { color: var(--muted); font-size: 15px; }
+.my-shop h1 { margin: 24px 0 32px; }
+.shop-info { display: grid; grid-template-columns: max-content 1fr; gap: 12px 24px; margin: 0 0 24px; }
+.shop-info dt { color: var(--muted); }
+.shop-info dd { margin: 0; }
+.shop-info a { text-decoration: underline; }
+.my-shop .muted { color: var(--muted); margin-bottom: 24px; }
