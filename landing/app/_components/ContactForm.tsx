@@ -1,46 +1,95 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { startTransition, useActionState, useEffect, useState, type FormEvent } from "react";
+import { useClerk, useUser } from "@clerk/nextjs";
+import LocationPicker, { type LatLng } from "./LocationPicker";
+import { saveJoinRequest, type JoinState } from "./joinAction";
 
-// Form: for now it only shows a confirmation on screen.
-// TODO: to actually receive submissions, wire this to a Server Action or a service such as Google Forms / Formspree.
+const initialState: JoinState = { ok: false, message: "" };
+const DRAFT_KEY = "join-draft";
+
+type Draft = Record<string, string>;
+
+const toFormData = (draft: Draft) => {
+  const data = new FormData();
+  Object.entries(draft).forEach(([key, value]) => data.set(key, value));
+  return data;
+};
+
+// Fill the form first; a visitor who is not signed in is sent to Clerk's sign-up and the form is sent right after.
 export default function ContactForm() {
-  const [msg, setMsg] = useState("");
+  const { isSignedIn } = useUser();
+  const clerk = useClerk();
+  const [state, formAction, isPending] = useActionState(saveJoinRequest, initialState);
+  const [location, setLocation] = useState<LatLng | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!isSignedIn) return;
+    const saved = sessionStorage.getItem(DRAFT_KEY);
+    if (!saved) return;
+    sessionStorage.removeItem(DRAFT_KEY);
+    startTransition(() => formAction(toFormData(JSON.parse(saved) as Draft)));
+  }, [isSignedIn, formAction]);
 
   const onSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    setMsg("Баярлалаа! Бид тантай удахгүй холбогдоно. (Одоогоор туршилтын хувилбар)");
-    e.currentTarget.reset();
+    if (!location) {
+      setError("Газрын зураг дээр дэлгүүрийнхээ байршлыг тэмдэглэнэ үү.");
+      return;
+    }
+    setError("");
+    const draft: Draft = {
+      ...(Object.fromEntries(new FormData(e.currentTarget)) as Draft),
+      lat: String(location.lat),
+      lng: String(location.lng),
+    };
+    if (isSignedIn) {
+      startTransition(() => formAction(toFormData(draft)));
+      return;
+    }
+    sessionStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+    clerk.openSignUp();
   };
+
+  if (state.ok) {
+    return (
+      <div className="form reveal">
+        <p className="form-msg" role="status">
+          {state.message}
+        </p>
+      </div>
+    );
+  }
 
   return (
     <form className="form reveal" onSubmit={onSubmit}>
       <label>
         Нэр
-        <input type="text" name="name" required placeholder="Таны нэр" />
+        <input type="text" name="name" required maxLength={80} placeholder="Таны нэр" />
       </label>
       <label>
         Утас
         <input type="tel" name="phone" required placeholder="9911 2233" />
       </label>
       <label>
-        Дэлгүүрийн төрөл
-        <select name="type">
-          <option>Хүнсний дэлгүүр</option>
-          <option>Мини маркет</option>
-          <option>Эмийн сан</option>
-          <option>Бусад</option>
-        </select>
+        Дэлгүүрийн нэр
+        <input type="text" name="shop" required maxLength={120} placeholder="жишээ: Нарны хүнс" />
       </label>
       <label>
-        Камерын тоо (мэдэхгүй бол хоосон үлдээнэ)
-        <input type="number" name="cameras" min="0" placeholder="жишээ: 8" />
+        Хаяг
+        <input type="text" name="address" required maxLength={200} placeholder="жишээ: БЗД, 13-р хороо, 5-р байрны 1 давхар" />
       </label>
-      <button type="submit" className="btn gold big">
-        Демо захиалах →
+      <div className="form-label">
+        Байршил
+        <LocationPicker value={location} onChange={setLocation} />
+      </div>
+      <button type="submit" className="btn gold big" disabled={isPending}>
+        {isPending ? "Илгээж байна..." : "Бидэнтэй нэгдэх →"}
       </button>
       <p className="form-msg" role="status">
-        {msg}
+        {error || state.message}
+        {!isSignedIn && !error && !state.message && "Илгээхэд бүртгүүлэх цонх нээгдэнэ."}
       </p>
     </form>
   );

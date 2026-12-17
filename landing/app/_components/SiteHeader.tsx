@@ -70,7 +70,7 @@ export default function SiteHeader() {
             ))}
           </nav>
           <a href="#contact" className="btn solid sm">
-            Демо авах <span aria-hidden="true">→</span>
+            Бидэнтэй нэгдэх <span aria-hidden="true">→</span>
           </a>
           <button
             className="menu-btn"
