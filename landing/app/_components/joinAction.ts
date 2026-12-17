@@ -24,6 +24,8 @@ export async function saveJoinRequest(_prev: JoinState, formData: FormData): Pro
 
   try {
     const client = await clerkClient();
+    // firstName is what the header's user menu shows; sign-up only asks for an email.
+    await client.users.updateUser(userId, { firstName: parsed.data.name });
     await client.users.updateUserMetadata(userId, {
       privateMetadata: {
         join: {
