@@ -3,7 +3,7 @@ import { auth, currentUser } from "@clerk/nextjs/server";
 import Link from "next/link";
 import { z } from "zod";
 
-export const metadata: Metadata = { title: "Миний дэлгүүр | СмартКам" };
+export const metadata: Metadata = { title: "Миний дэлгүүр | Смарт Камер" };
 
 // What joinAction.ts saved; partial because older entries had other fields.
 const SavedJoin = z

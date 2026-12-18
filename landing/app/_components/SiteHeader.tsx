@@ -58,7 +58,7 @@ export default function SiteHeader() {
         <div className="wrap header-in">
           <div className="header-left">
             <a href="#home" className="logo">
-              <span className="logo-dot"></span>Смарт<em>Кам</em>
+              <span className="logo-dot"></span>Смарт<em>Камер</em>
             </a>
             <Show when="signed-in">
               <UserButton>
