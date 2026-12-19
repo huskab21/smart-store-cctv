@@ -32,8 +32,8 @@ Filename: "{app}\windows\shelf-setup.bat"; WorkingDir: "{app}"; Flags: postinsta
 
 [UninstallRun]
 ; The background loop and its Python hold the app's files: stop them so the folder can go. Not "any command line
-; with {app}": the uninstaller's own one has it.
-Filename: "powershell.exe"; Parameters: "-NoProfile -Command ""Get-CimInstance Win32_Process | Where-Object {{ $_.ExecutablePath -like '{app}\python\*' -or $_.CommandLine -like '*{app}\windows\shelf-*.bat*' } | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force }"""; Flags: runhidden; RunOnceId: "StopShelf"
+; with {app}": the uninstaller's own one has it. Not this PowerShell either: its command line holds the pattern.
+Filename: "powershell.exe"; Parameters: "-NoProfile -Command ""Get-CimInstance Win32_Process | Where-Object {{ $_.ProcessId -ne $PID -and ($_.ExecutablePath -like '{app}\python\*' -or $_.CommandLine -like '*{app}\windows\shelf-*.bat*') } | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force }"""; Flags: runhidden; RunOnceId: "StopShelf"
 
 [UninstallDelete]
 ; camera.txt holds the DVR password and telegram.txt the bot token: they go with the program.
@@ -79,6 +79,21 @@ begin
     MsgBox('Token ба chat id хоёулаа хэрэгтэй, эсвэл хоёуланг нь хоосон орхино уу.', mbError, MB_OK);
     Result := False;
   end;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  App: String;
+  Code: Integer;
+begin
+  Result := '';
+  // Installing over a running copy: its loop and Python hold python\*.dll, and replacing those fails with
+  // "DeleteFile failed; code 5". Same stop as [UninstallRun]; the new copy is started again by [Run].
+  App := ExpandConstant('{app}');
+  if DirExists(App + '\python') then
+    Exec('powershell.exe', '-NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and ($_.ExecutablePath -like ''' + App
+      + '\python\*'' -or $_.CommandLine -like ''*' + App + '\windows\shelf-*.bat*'') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }"',
+      '', SW_HIDE, ewWaitUntilTerminated, Code);
 end;
 
 procedure SaveLine(Name, Text: String);
