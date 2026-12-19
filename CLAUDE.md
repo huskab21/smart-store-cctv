@@ -50,7 +50,7 @@ decisions live here and in PRs. Update this file in the PR that changes a decisi
 ```bash
 node --test landing/demo/*.test.js landing/shelf/*.test.js tools/*.test.mjs
 (cd landing && npm run lint && npm run build)
-cd services/vision && .venv/bin/python -m unittest test_faces test_detect test_rules test_actions test_cloud test_action_model test_train test_updater test_shelf
+cd services/vision && .venv/bin/python -m unittest test_faces test_detect test_rules test_actions test_cloud test_action_model test_train test_updater test_shelf test_clips test_live_capture
 ```
 
 On Windows the Python is `.venv/Scripts/python` (Git Bash) and `data/` is a plain folder unless you link it.
@@ -74,7 +74,10 @@ ln -s "$DRIVE" data
 - `data/labels.csv`: one row per labelled event, seconds from clip start:
   `file,start_s,end_s,label,note`. Labels: `pocket`, `chest`, `bag`, `normal`, `walkout`; `unsure` = not used.
   Only labelled rows are scored; mark the theft tightly (the seconds the item goes away), not the whole visit.
-- Never send footage, face crops or watchlist photos to outside services (Gemini, web tools).
+- Never send footage, face crops or watchlist photos to outside services (Gemini, web tools). The one exception is
+  the team's own private Supabase project: shelf pictures (`cloud_upload.py`) and theft-watch clips (`clips.py`:
+  8 s before to 8 s after an event, 10 pictures a second, a daily limit per camera). On only where the shop PC has
+  `supabase.txt`, and only after the owner's written consent. Faces are not blurred.
 
 ## Measure a clip
 
