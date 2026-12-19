@@ -18,6 +18,7 @@ import psutil
 import supervision as sv
 from trackers import ByteTrackTracker
 
+import clips
 from action_watch import ActionWatch
 from alerts import notify
 from detector import MotionGate, detect_people, load_detector
@@ -28,7 +29,7 @@ ALERT_GAP_S = 60.0  # seconds between two alerts about the same person
 from poses import PoseFinder
 from rules import Rules, step_person
 from score import ScoreState, signal_from_event, step_score, theft_text
-from screen_source import open_source
+from screen_source import LiveCapture, open_source
 
 DEFAULT_MODEL = Path(__file__).parent / "models" / "rfdetr-nano.xml"
 # The action model, first one found: copied next to the detector (shop PC), fresh from train.py, the browser demo's.
@@ -50,12 +51,15 @@ def overlaps(box: np.ndarray, area: tuple[float, float, float, float]) -> bool:
 
 
 CAMERA = ""  # --camera: put in every event line, so one log can hold several cameras
+SAVER: clips.ClipSaver | None = None  # set by main() for a live stream when supabase.txt exists
 
 
 def emit(event: dict, clip_start: datetime | None = None) -> str:
     """One JSON line per event; "at" is the DVR's time (clip start + t for a cloud clip, else wall time). Returns "at"."""
     at = (clip_start + timedelta(seconds=event["t"])).strftime("%Y-%m-%d %H:%M:%S") if clip_start else time.strftime("%Y-%m-%d %H:%M:%S")
     print(json.dumps({"at": at, **({"cam": CAMERA} if CAMERA else {}), **event}), flush=True)
+    if SAVER:
+        SAVER.mark(event["t"], event["event"])
     return at
 
 
@@ -122,7 +126,7 @@ def main() -> int:
     ap.add_argument("--pose-rate", type=float, default=10, help="poses per second for the action model, read in each watched person's "
                     "last box between analysed frames (the model learnt from 10 a second); 0 = only on analysed frames")
     args = ap.parse_args()
-    global CAMERA
+    global CAMERA, SAVER
     CAMERA = args.camera
     if not args.model.exists():
         print(f"model not found: {args.model} (run export_model.py on the team PC)", file=sys.stderr)
@@ -156,6 +160,10 @@ def main() -> int:
     # Frame index / fps is the clip clock (RTSP with no fps falls back to 25); emit() adds wall time for live runs.
     fps = cap.get(cv2.CAP_PROP_FPS) or 25
     clock = getattr(cap, "clock", None)  # LiveCapture: seconds since the stream opened
+    if isinstance(cap, LiveCapture) and not args.show:  # the --show window runs beside the background watch: no second copy
+        SAVER = clips.start(args.camera)
+        if SAVER:
+            cap.on_frame = SAVER.add
     model = load_detector(args.model, args.device, args.threads)
     motion = MotionGate()
     step = max(1, round(fps / args.rate))  # analyse every step-th source frame
@@ -334,6 +342,8 @@ def main() -> int:
         index += step
 
     cap.release()
+    if SAVER:
+        SAVER.close()
     cv2.destroyAllWindows()
     return 0
 
