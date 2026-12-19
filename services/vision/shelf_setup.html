@@ -140,7 +140,7 @@
     }));
   }
 
-  // One picture at a time: the server opens the camera, reads a frame and closes it again.
+  // One picture at a time: the server reads a frame (a DVR stream stays open between pictures, a webcam is reopened).
   async function loadPicture() {
     if (isLoading) return false;
     isLoading = true;
@@ -158,12 +158,12 @@
     return true;
   }
 
-  // shortcut: live view is a fresh snapshot every second (~1 frame/s), enough to aim the camera; real video would need
-  // a stream from the server. Paused while drawing, so the saved picture is the one the boxes were drawn on.
+  // shortcut: live view is one fresh picture after another (about 4 a second from a DVR), enough to aim the camera;
+  // real video would need a stream from the server. Paused while drawing, so the saved picture is the one the boxes were drawn on.
   async function liveLoop() {
     while (liveBox.checked) {
       if (!drag && !(await loadPicture())) liveBox.checked = false;
-      await new Promise((r) => setTimeout(r, 1000));
+      await new Promise((r) => setTimeout(r, 200));
     }
   }
 
