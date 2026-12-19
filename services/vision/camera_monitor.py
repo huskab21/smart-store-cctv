@@ -1,25 +1,31 @@
 """Хяналтын дэлгэц: what the theft watch sees on every camera, on one screen.
 
-Each tile is the camera's last analysed picture from multi_cam.py (live/ch<N>.jpg): people boxed green «Хэвийн»
-or red «Сэжигтэй» with their score, and the shelf zone in red. A theft (10+ points) turns the tile's frame red for
-a minute and goes to the list on the right with the camera and time; sub-10 hiding signs are listed in orange.
+Each tile is the camera's picture from multi_cam.py (live/ch<N>.raw, every camera frame): people boxed green «Хэвийн»
+or red «Сэжигтэй» with their score; the painted shelf zone is not drawn. A theft (multi_cam.py's threshold.txt, default
+10 points) names the tile «сэжигтэй» for a minute (owner, 2026-12-19: no red frame, not the word theft) and goes to the list on the right with the camera and time; hiding
+signs under that and shelf parts that changed (shelf_change.py) are listed in orange.
 Click a tile to enlarge it, click again (or Esc) for all cameras. F11 full screen, Q quits.
 
-It reads files only: no stream is opened and no model runs, so it adds no load to the detectors.
+It reads those pictures and the logs only: no stream is opened and no model runs, so it adds little load.
 """
 
 import ctypes
 import json
+import struct
 import time
 import tkinter as tk
+from functools import lru_cache
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont, ImageTk
+import cv2
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont
 
+from live_picture import LiveReader
 from multi_cam import APP, LIVE, LOGS, alerts_off, read_channels
 
 STALE_S = 20  # no new picture this long: the camera is not being watched (stream down, detector restarting)
-THEFT_HOLD_S = 60  # a tile stays red this long after a theft
+THEFT_HOLD_S = 60  # a tile stays «сэжигтэй» this long after a theft
 MAX_EVENTS = 40
 BG, PANEL, RED, ORANGE, GREY = "#0b0b0b", "#161616", "#dc2626", "#f59e0b", "#9ca3af"
 FONT = next((f for f in ("C:/Windows/Fonts/segoeui.ttf", "C:/Windows/Fonts/arial.ttf") if Path(f).exists()), None)
@@ -39,8 +45,31 @@ def monitors() -> list[tuple[int, int, int, int, bool]]:
     return out or [(0, 0, 1366, 768, True)]
 
 
+@lru_cache
 def font(size: int):
     return ImageFont.truetype(FONT, size) if FONT else ImageFont.load_default()
+
+
+@lru_cache(maxsize=64)
+def caption(text: str, fill: tuple, size: int) -> np.ndarray:
+    """A tile's name tag as a BGR picture, drawn once (Pillow writes Cyrillic, OpenCV's text cannot)."""
+    f = font(size)
+    box = f.getbbox(text)
+    tag = Image.new("RGB", (box[2] + 16, box[3] + 10), fill)
+    ImageDraw.Draw(tag).text((8, 3), text, font=f, fill="white")
+    return np.ascontiguousarray(np.asarray(tag)[:, :, ::-1])
+
+
+def blit(hwnd: int, frame: np.ndarray) -> None:
+    """A BGR picture straight onto a window. Through a Tk PhotoImage the whole screen took 30 ms: 17 pictures a second."""
+    h, w = frame.shape[:2]
+    pixels = cv2.cvtColor(frame, cv2.COLOR_BGR2BGRA)  # 4 bytes a pixel: rows need no padding
+    head = struct.pack("<IiiHHIIiiII", 40, w, -h, 1, 32, 0, 0, 0, 0, 0, 0)  # BITMAPINFOHEADER, top row first
+    user32, void = ctypes.windll.user32, ctypes.c_void_p
+    user32.GetDC.restype = void
+    dc = void(user32.GetDC(void(hwnd)))
+    ctypes.windll.gdi32.SetDIBitsToDevice(dc, 0, 0, w, h, 0, 0, 0, h, void(pixels.ctypes.data), head, 0)
+    user32.ReleaseDC(void(hwnd), dc)
 
 
 class LogTail:
@@ -77,7 +106,8 @@ class Monitor:
         self.tails = {ch: LogTail(LOGS / f"detect-ch{ch}.log") for ch in self.channels}
         self.theft_until: dict[int, float] = {}
         self.big: int | None = None
-        self.cache: dict[int, tuple[float, Image.Image]] = {}  # channel -> (mtime, picture)
+        self.readers = {ch: LiveReader(LIVE / f"ch{ch}.raw") for ch in self.channels}
+        self.cache: dict[int, tuple[float, object]] = {}  # channel -> (when it arrived, BGR picture)
 
         self.root = tk.Tk()
         self.root.title("Хяналтын дэлгэц")
@@ -107,7 +137,6 @@ class Monitor:
         self.root.bind("<Escape>", lambda e: self.set_big(None))
         self.root.bind("<F11>", lambda e: self.toggle_full())
         self.root.bind("q", lambda e: self.root.destroy())
-        self.photo = None
         self.layout = (1, 1, 1, 1)
         self.tick()
 
@@ -142,56 +171,47 @@ class Monitor:
                 name = ev.get("event", "")
                 if name == "theft":
                     self.theft_until[ch] = time.time() + THEFT_HOLD_S
-                    self.add_line(f"{at} Камер {ch}: ХУЛГАЙ · оноо {ev.get('score')} (#{ev.get('track')})", "theft")
+                    self.add_line(f"{at} Камер {ch}: СЭЖИГТЭЙ · оноо {ev.get('score')} (#{ev.get('track')})", "theft")
                     if not alerts_off():
                         self.root.bell()
+                elif name == "shelf_changed":
+                    self.add_line(f"{at} Камер {ch}: тавиурын {ev.get('part')}-р хэсэг {ev.get('changed', 0):.0%} өөрчлөгдсөн", "sign")
                 elif name.startswith(("suspicious:", "model:")):
                     self.add_line(f"{at} Камер {ch}: {SIGN_TEXT[name.split(':')[0]]} · оноо хүрээгүй (#{ev.get('track')})", "sign")
 
-    def picture(self, ch: int) -> tuple[Image.Image | None, float]:
-        path = LIVE / f"ch{ch}.jpg"
-        try:
-            mtime = path.stat().st_mtime
-        except OSError:
-            return None, 1e9
-        cached = self.cache.get(ch)
-        if not cached or cached[0] != mtime:
-            try:
-                with Image.open(path) as im:
-                    cached = (mtime, im.convert("RGB"))
-                self.cache[ch] = cached
-            except OSError:
-                pass  # being replaced this instant
-        return (cached[1] if cached else None), time.time() - mtime
+    def picture(self, ch: int):
+        new = self.readers[ch].read()
+        if new is not None:
+            self.cache[ch] = (time.time(), new)
+        at, img = self.cache.get(ch, (0, None))
+        return img, time.time() - at
 
-    def tile(self, ch: int, w: int, h: int) -> Image.Image:
+    def tile(self, frame: np.ndarray, ch: int, x0: int, y0: int, w: int, h: int) -> None:
+        """Draws one camera into its w x h corner of the screen picture (BGR)."""
         img, age = self.picture(ch)
-        out = Image.new("RGB", (w, h), (0, 0, 0))
+        frame[y0:y0 + h, x0:x0 + w] = 0
         if img is not None:
-            s = min(w / img.width, h / img.height)
-            shown = img.resize((max(1, int(img.width * s)), max(1, int(img.height * s))))
-            out.paste(shown, ((w - shown.width) // 2, (h - shown.height) // 2))
-        d = ImageDraw.Draw(out)
+            s = min(w / img.shape[1], h / img.shape[0])
+            sw, sh = max(1, int(img.shape[1] * s)), max(1, int(img.shape[0] * s))
+            x, y = x0 + (w - sw) // 2, y0 + (h - sh) // 2
+            frame[y:y + sh, x:x + sw] = cv2.resize(img, (sw, sh))
         theft = self.theft_until.get(ch, 0) > time.time()
         stale = img is None or age > STALE_S
-        caption = f"Камер {ch}" + (" · ХУЛГАЙ" if theft else " · хянагдахгүй байна" if stale else "")
-        f = font(max(14, h // 16))
-        box = d.textbbox((0, 0), caption, font=f)
-        d.rectangle((0, 0, box[2] + 16, box[3] + 10), fill=(220, 38, 38) if theft else (60, 60, 60) if stale else (0, 0, 0))
-        d.text((8, 3), caption, font=f, fill="white")
-        if theft:
-            d.rectangle((0, 0, w - 1, h - 1), outline=(220, 38, 38), width=max(4, w // 80))
-        else:
-            d.rectangle((0, 0, w - 1, h - 1), outline=(40, 40, 40), width=1)
-        return out
+        tag = caption(f"Камер {ch}" + (" · сэжигтэй" if theft else " · хянагдахгүй байна" if stale else ""),
+                      (245, 158, 11) if theft else (60, 60, 60) if stale else (0, 0, 0), max(14, h // 16))
+        th, tw = min(tag.shape[0], h), min(tag.shape[1], w)
+        frame[y0:y0 + th, x0:x0 + tw] = tag[:th, :tw]
+        cv2.rectangle(frame, (x0, y0), (x0 + w - 1, y0 + h - 1), (40, 40, 40), 1)
 
     def tick(self):
+        began = time.perf_counter()
         self.read_events()
         # From the window, not the label: a label sized by its own picture would grow every tick.
         w = max(self.root.winfo_width() - 330, 100)
         h = max(self.root.winfo_height(), 100)
+        frame = np.full((h, w, 3), 11, np.uint8)
         if self.big is not None:
-            frame = self.tile(self.big, w, h)
+            self.tile(frame, self.big, 0, 0, w, h)
             self.layout = (1, 1, w, h)
         else:
             n = len(self.channels)
@@ -199,16 +219,17 @@ class Monitor:
             rows = (n + cols - 1) // cols
             cw, chh = w // cols, h // rows
             self.layout = (cols, rows, cw, chh)
-            frame = Image.new("RGB", (w, h), (11, 11, 11))
             for i, ch in enumerate(self.channels):
                 r, c = divmod(i, cols)
-                frame.paste(self.tile(ch, cw, chh), (c * cw, r * chh))
-        self.photo = ImageTk.PhotoImage(frame)
-        self.canvas.configure(image=self.photo)
-        self.root.after(700, self.tick)
+                self.tile(frame, ch, c * cw, r * chh, cw, chh)
+        blit(self.canvas.winfo_id(), frame)
+        # detect.py writes every camera frame (15-25 a second). 30 ms less this tick's own work: Windows rounds the
+        # wait up to its 16 ms timer, which makes it about 25 pictures a second.
+        self.root.after(max(1, 30 - int((time.perf_counter() - began) * 1000)), self.tick)
 
 
 if __name__ == "__main__":
+    cv2.setNumThreads(1)  # OpenCV's idle worker threads kept 2-3 cores busy for 1 ms resizes
     try:
         ctypes.windll.shcore.SetProcessDpiAwareness(1)
     except (AttributeError, OSError):

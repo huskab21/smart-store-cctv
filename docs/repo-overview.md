@@ -155,7 +155,7 @@ title). Generated from `git ls-files`; regenerate after big changes.
 | `services/vision/clip_worker.py` | 4.6 KB | Cloud worker: runs detect.py on each event clip the ISUP gateway drops, keeps only suspicious clips. |
 | `services/vision/cloud_upload.py` | 5.9 KB | Training data to Supabase Storage: each shelf check's picture plus a JSON of what the check read. |
 | `services/vision/dashboard.py` | 6.9 KB | Owner's web page: suspicious clips from clip_worker.py, newest first, with a "theft / false alarm" button. |
-| `services/vision/detect.py` | 19.4 KB | Smallest vision prototype: person detection + ByteTrack + a shelf PolygonZone. |
+| `services/vision/detect.py` | 19.4 KB | Smallest vision prototype: person detection + ByteTrack + the painted shelf zone. |
 | `services/vision/detector.py` | 2.3 KB | RF-DETR Nano person detector on OpenVINO (no torch at runtime) and a cheap motion gate. |
 | `services/vision/draw_zones.py` | 1.8 KB | Draws the shelf zone of each camera in cameras.txt, one window after another (pick_zone.py). |
 | `services/vision/export_model.py` | 553 B | Run once on the team PC (needs torch + rfdetr): export RF-DETR Nano to OpenVINO IR. |
@@ -168,7 +168,7 @@ title). Generated from `git ls-files`; regenerate after big changes.
 | `services/vision/measure.py` | 4.3 KB | Measure one clip: people found, track ids, speed per frame and usable faces. |
 | `services/vision/multi_cam.py` | 4.6 KB | Theft watch on several DVR channels: one detect.py per camera, each restarted 10 s after it stops. |
 | `services/vision/pick_screen.py` | 1.6 KB | Choose the part of the screen that shows the camera (for browser-only cameras, e.g. UniFi Stream Sharing). |
-| `services/vision/pick_zone.py` | 4.2 KB | Draw the shelf zone on one camera frame and save it for detect.py --zone. |
+| `services/vision/pick_zone.py` | 4.2 KB | Paint the shelves on one camera frame and save them for detect.py --zone. |
 | `services/vision/poses.py` | 2.5 KB | MediaPipe Pose Landmarker lite on one person's box (Apache-2.0, no torch). Same model as the browser demo. |
 | `services/vision/requirements-export.txt` | 106 B | Team PC only: export the model once with export_model.py. |
 | `services/vision/requirements-shelf.txt` | 242 B | The Python inside the Windows installer (Setup.exe): only what shelf.py and shelf_setup.py need. |
@@ -213,11 +213,11 @@ title). Generated from `git ls-files`; regenerate after big changes.
 | `services/vision/windows/setup.iss` | 4.5 KB | CI (.github/workflows/windows-installer.yml) puts the embeddable Python with its packages in ..\build\python first. |
 | `services/vision/windows/shelf-run.bat` | 908 B | Keeps shelf.py (empty-shelf alerts) running: when it stops (DVR off, crash, shelves re-saved) it starts again in 10 s. |
 | `services/vision/windows/shelf-setup.bat` | 411 B | «Тавиур тохируулах» on the desktop: opens the shelf setup page (http://127.0.0.1:8765) in the browser. |
-| `services/vision/windows/show.bat` | 1.2 KB | Opens a window with the camera picture, the shelf zone and a label on every person: normal or suspicious |
+| `services/vision/windows/show.bat` | 1.2 KB | Opens a window with the camera picture and a label on every person: normal or suspicious |
 | `services/vision/windows/telegram-env.bat` | 230 B | Reads telegram.txt (line 1 bot token, line 2 chat id) into the variables alerts.py reads. Missing file = Telegram off. |
 | `services/vision/windows/uninstall.bat` | 219 B | Stops starting at login. Close the minimised run.bat window to stop it now. |
 | `services/vision/windows/zone-draw.bat` | 236 B | Draw the theft-watch shelf zone on camera 1. Saved to zone-new.json; Claude swaps it in. |
-| `services/vision/windows/zones-all.bat` | 183 B | Draw the shelf zone of each camera with none yet (draw_zones.py). Add --all to redraw every camera. |
+| `services/vision/windows/zones-all.bat` | 183 B | Paint the shelf zone of each camera with none yet (draw_zones.py). Add --all to redraw every camera. |
 
 ## tools
 

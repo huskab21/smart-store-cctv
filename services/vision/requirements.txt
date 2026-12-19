@@ -3,4 +3,5 @@ openvino>=2025.3
 supervision>=0.29
 trackers>=2.7
 psutil>=7.0
+# Optional, a PC with a DirectX 12 graphics card (detect.py --device DML): onnxruntime-directml (MIT)
 mediapipe>=0.10.14  # pose for the theft rules (Apache-2.0, no torch)
