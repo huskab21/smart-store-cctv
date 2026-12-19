@@ -20,11 +20,13 @@ import numpy as np
 
 from shelf import DEFAULT_EVERY_MIN, EVERY_CHOICES, MAX_POINTS, load_every, load_shelves, outline_of, snapshot
 from shelf_check import check_zone, crop_43, grab_gray
+from screen_source import is_live, open_source
 
 PAGE = Path(__file__).with_name("shelf_setup.html")
 MAX_BODY = 1_000_000  # 50 hand-drawn shelves of 400 points each
 MAX_SHELVES = 50
 MAX_NAME = 80
+IDLE_S = 15  # the page asked for no picture this long: the DVR stream is closed again
 
 
 def parse_setup(body: bytes) -> dict:
@@ -74,6 +76,33 @@ def make_handler(source: str, shelves_path: Path) -> type[BaseHTTPRequestHandler
     reference = shelves_path.with_name("reference.png")
     shown: dict[str, np.ndarray] = {}  # the last picture the page showed: saved as the reference, so they match
     lock = threading.Lock()
+    live: dict = {}  # "cap": the DVR stream kept open for the page, "timer": closes it after IDLE_S
+    live_lock = threading.Lock()
+
+    def close_live() -> None:
+        with live_lock:
+            cap = live.pop("cap", None)
+        if cap is not None:
+            cap.release()
+
+    def fresh() -> np.ndarray | None:
+        """A fresh frame. A DVR stream stays open between the page's pictures: opening one takes seconds (2.8 s on a
+        Dahua DVR), reading an open one does not. A webcam is opened each time as before (snapshot())."""
+        if not is_live(source):
+            return snapshot(source)
+        with live_lock:
+            cap = live.get("cap")
+            if cap is None or not cap.isOpened():  # first picture, closed when idle, or the stream dropped
+                if cap is not None:
+                    cap.release()
+                cap = live["cap"] = open_source(source)
+            ok, frame = cap.read()
+            if "timer" in live:
+                live["timer"].cancel()
+            live["timer"] = threading.Timer(IDLE_S, close_live)
+            live["timer"].daemon = True
+            live["timer"].start()
+        return frame if ok else None
 
     class Handler(BaseHTTPRequestHandler):
         def send(self, code: int, body: bytes, kind: str) -> None:
@@ -92,7 +121,7 @@ def make_handler(source: str, shelves_path: Path) -> type[BaseHTTPRequestHandler
             if path == "/":
                 self.send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
             elif path == "/frame.jpg":
-                frame = snapshot(source)
+                frame = fresh()
                 if frame is None:
                     self.send_json(502, {"error": "Камераас зураг ирсэнгүй. Хаяг болон DVR асаалттай эсэхийг шалгана уу."})
                     return
@@ -119,7 +148,7 @@ def make_handler(source: str, shelves_path: Path) -> type[BaseHTTPRequestHandler
             if ref_img is None or not shelves:
                 self.send_json(409, {"error": "Эхлээд тавиураа зураад «Хадгалах» дарна уу."})
                 return
-            frame = snapshot(source)
+            frame = fresh()
             if frame is None:
                 self.send_json(502, {"error": "Камераас зураг ирсэнгүй."})
                 return
