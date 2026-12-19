@@ -37,6 +37,16 @@ PART = "recording.part.mp4"  # one per camera, overwritten: a killed detect.py l
 COUNTS = "counts.txt"
 
 
+def open_writer(path: Path, size: tuple[int, int]) -> cv2.VideoWriter:
+    """H.264 where Windows can make it (browsers and the Supabase preview play it), else MPEG-4 Part 2 (VLC only)."""
+    if sys.platform == "win32":
+        writer = cv2.VideoWriter(str(path), cv2.CAP_MSMF, cv2.VideoWriter_fourcc(*"H264"), FPS, size)
+        if writer.isOpened():
+            return writer
+    # shortcut: a Mac or Linux box writes mp4v, which no browser plays; add an H.264 writer there when one runs the watch.
+    return cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), FPS, size)
+
+
 def kind_of(event: str) -> str | None:
     if event == "theft":
         return "theft"
@@ -121,7 +131,7 @@ class ClipSaver:
 
     def _begin(self, kind: str) -> None:
         height, width = self.before[0][1].shape[:2]
-        self.writer = cv2.VideoWriter(str(self.folder / PART), cv2.VideoWriter_fourcc(*"mp4v"), FPS, (width, height))
+        self.writer = open_writer(self.folder / PART, (width, height))
         if not self.writer.isOpened():
             raise OSError("cannot write the clip")
         self.kind, self.events, self.written, self.first_t = kind, [], 0, self.before[0][0]
