@@ -126,6 +126,12 @@ class Limits(TempFolder):
             feed(again, 0, 80, camera_fps=10, marks=[(12, "suspicious:bag"), (50, "theft")])
         self.assertEqual(sorted(m["kind"] for m in finished(self.folder)), ["suspicious", "theft"])
 
+    def test_clips_that_grow_into_thefts_stop_at_the_day_limit(self):
+        marks = [(at, event) for start in range(20, 420, 40) for at, event in ((start, "suspicious:bag"), (start + 2, "theft"))]
+        with mock.patch.dict(clips.DAY_MAX, suspicious=2, theft=1):
+            feed(self.saver, 0, 440, camera_fps=10, marks=marks)
+        self.assertEqual(len(finished(self.folder)), 3)
+
     def test_new_day_starts_from_zero(self):
         with mock.patch.dict(clips.DAY_MAX, theft=1):
             (self.folder / clips.COUNTS).write_text(json.dumps({"day": "2020-01-01", "theft": 1}), encoding="utf-8")

@@ -56,7 +56,7 @@ class ClipSaver:
         self.slot = -1  # tenth of a second of the last frame kept
         self.wall = 0.0  # wall clock at t = 0
         self.writer = None
-        self.kind = ""
+        self.kind = self.began = ""  # the worst thing in the clip, and the kind that started it
         self.events: list[dict] = []
         self.first_t = self.until_t = 0.0
         self.written = 0
@@ -125,6 +125,7 @@ class ClipSaver:
         if not self.writer.isOpened():
             raise OSError("cannot write the clip")
         self.kind, self.events, self.written, self.first_t = kind, [], 0, self.before[0][0]
+        self.began = kind
         for t, frame in self.before:
             self._write(frame, t)
         self.before.clear()
@@ -141,8 +142,10 @@ class ClipSaver:
         started = time.localtime(self.wall + self.first_t)
         video = self.folder / f"{time.strftime('%Y%m%d-%H%M%S', started)}-{self.kind}.mp4"
         (self.folder / PART).replace(video)
-        self.counts[self.kind] = self.counts.get(self.kind, 0) + 1
-        if self.kind == "normal":
+        # Counted as it began: a suspicious clip that grew into a theft still uses up a suspicious place,
+        # or clips that start under one limit and end under another would never stop coming.
+        self.counts[self.began] = self.counts.get(self.began, 0) + 1
+        if self.began == "normal":
             self.counts["normal_at"] = time.time()
         (self.folder / COUNTS).write_text(json.dumps(self.counts), encoding="utf-8")
         meta = {"shop": self.shop, "camera": self.camera, "started_at": time.strftime("%Y-%m-%dT%H:%M:%S%z", started),
