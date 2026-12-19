@@ -1,5 +1,5 @@
 @echo off
-rem Opens a window with the camera picture, the shelf zone and a label on every person: normal or suspicious
+rem Opens a window with the camera picture and a label on every person: normal or suspicious
 rem (in Mongolian), plus the action model's percent. Press Q or the window's X to close it.
 rem The model libraries' warnings go to logs\show.log, not to this window; an error shows as a message box.
 rem UTF-8 so the Mongolian message below reaches Python intact; this file is saved as UTF-8 without BOM.
