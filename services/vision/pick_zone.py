@@ -18,7 +18,8 @@ from screen_source import open_source
 
 def to_zone(points: list[tuple[int, int]], width: int, height: int) -> list[dict]:
     """Pixel corners -> the normalised [{"x","y"}] form parse_zone() reads."""
-    return [{"x": round(x / width, 4), "y": round(y / height, 4)} for x, y in points]
+    # Clamped: a box dragged past the picture's edge gave corners outside 0..1, which detect.py refuses.
+    return [{"x": round(min(max(x / width, 0), 1), 4), "y": round(min(max(y / height, 0), 1), 4)} for x, y in points]
 
 
 def ordered(points: list[tuple[int, int]]) -> list[tuple[int, int]]:

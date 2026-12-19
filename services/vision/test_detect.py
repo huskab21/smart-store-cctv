@@ -39,6 +39,10 @@ class PickZoneTest(unittest.TestCase):
         text = json.dumps(to_zone(corners, 640, 480))
         self.assertEqual(parse_zone(text, 640, 480).tolist(), [list(c) for c in corners])
 
+    def test_box_dragged_past_the_edge_is_saved_inside_the_picture(self):
+        text = json.dumps(to_zone([(-30, 48), (700, 50), (320, 500)], 640, 480))
+        self.assertEqual(parse_zone(text, 640, 480).tolist(), [[0, 48], [640, 50], [320, 480]])
+
 
 class BetweenFramesTest(unittest.TestCase):
     def test_about_ten_poses_a_second_at_any_frame_rate(self):

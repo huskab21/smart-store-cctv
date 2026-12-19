@@ -205,7 +205,7 @@ class Monitor:
                 frame.paste(self.tile(ch, cw, chh), (c * cw, r * chh))
         self.photo = ImageTk.PhotoImage(frame)
         self.canvas.configure(image=self.photo)
-        self.root.after(700, self.tick)
+        self.root.after(100, self.tick)  # detect.py writes a camera's picture about 10 times a second
 
 
 if __name__ == "__main__":

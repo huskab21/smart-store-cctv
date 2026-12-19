@@ -8,6 +8,7 @@ import argparse
 import json
 import os
 import sys
+import threading
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -28,11 +29,12 @@ ALERT_GAP_S = 60.0  # seconds between two alerts about the same person
 from poses import PoseFinder
 from rules import Rules, step_person
 from score import ScoreState, signal_from_event, step_score, theft_text
-from screen_source import open_source
+from screen_source import LiveCapture, open_source
 
 DEFAULT_MODEL = Path(__file__).parent / "models" / "rfdetr-nano.xml"
 # The action model, first one found: copied next to the detector (shop PC), fresh from train.py, the browser demo's.
 ROOT = Path(__file__).resolve().parents[2]
+LIVE_FPS = 10  # --live pictures a second on a live stream, however slow the analysis is
 ACTION_MODELS = (Path(__file__).parent / "models" / "actions.json", ROOT / "data" / "models" / "actions.json",
                  ROOT / "landing" / "demo" / "action-model.json")
 # DVRs over UDP drop packets and the frames smear; TCP is slower to start but clean.
@@ -215,6 +217,36 @@ def main() -> int:
         cv2.resizeWindow("vision", 640, max(1, round(640 * height / width)))
         cv2.setWindowProperty("vision", cv2.WND_PROP_TOPMOST, 1)  # opened from a shortcut it must not hide behind other windows
 
+    def draw(picture: np.ndarray, overlay: tuple) -> np.ndarray:
+        found, colours, texts = overlay
+        view = sv.draw_polygon(picture.copy(), polygon, sv.Color.RED)
+        view = box_annotator.annotate(view, found, custom_color_lookup=colours)
+        return label_annotator.annotate(view, found, texts, custom_color_lookup=colours)
+
+    def write_live(view: np.ndarray) -> None:
+        ok_jpg, jpg = cv2.imencode(".jpg", view, [cv2.IMWRITE_JPEG_QUALITY, 80])
+        if ok_jpg:
+            tmp = args.live.with_suffix(".tmp")
+            tmp.write_bytes(jpg.tobytes())
+            try:
+                os.replace(tmp, args.live)  # one rename: the monitor never reads half a picture
+            except OSError:
+                pass  # the monitor has it open this instant: the next frame goes
+
+    # Live stream: the monitor's picture comes from its own thread, the newest camera frame with the boxes of the
+    # last analysed one. Written only after each analysis (0.1-0.6 s a frame, less with 9 cameras) it jumped.
+    overlay: list = [None]
+    smooth = bool(args.live) and isinstance(cap, LiveCapture)
+
+    def live_loop() -> None:
+        while cap.isOpened():
+            if overlay[0] is not None and cap.frame is not None:
+                write_live(draw(cap.frame, overlay[0]))
+            time.sleep(1 / LIVE_FPS)
+
+    if smooth:
+        threading.Thread(target=live_loop, daemon=True).start()
+
     # The loop ends when the stream drops; windows/run.bat restarts the script, which reconnects.
     while ok:
         started = clock() if clock else 0.0  # live: the next analysis is due 1 / --rate after this one *started*
@@ -278,22 +310,15 @@ def main() -> int:
                     notify(f"{at} Сэжигтэй этгээд: {hit[0]} ({hit[1]:.0%} төстэй)")
 
         if args.show or args.live:
-            view = sv.draw_polygon(frame.copy(), polygon, sv.Color.RED)
             ids = [int(i) for i in detections.tracker_id]
             colours = np.array([int(i in flagged) for i in ids], dtype=int)  # 0 normal (green), 1 suspicious (red)
             texts = [person_label(i, i in flagged, actions.prob(i) if actions else None, cyrillic)
                      + (f" · оноо {sum(e[1] for e in scores[i].entries)}" if i in scores and cyrillic else "") for i in ids]
-            view = box_annotator.annotate(view, detections, custom_color_lookup=colours)
-            view = label_annotator.annotate(view, detections, texts, custom_color_lookup=colours)
-        if args.live:
-            ok_jpg, jpg = cv2.imencode(".jpg", view, [cv2.IMWRITE_JPEG_QUALITY, 80])
-            if ok_jpg:
-                tmp = args.live.with_suffix(".tmp")
-                tmp.write_bytes(jpg.tobytes())
-                try:
-                    os.replace(tmp, args.live)  # one rename: the monitor never reads half a picture
-                except OSError:
-                    pass  # the monitor has it open this instant: the next frame goes
+            overlay[0] = (detections, colours, texts)
+            if args.show or not smooth:
+                view = draw(frame, overlay[0])
+        if args.live and not smooth:
+            write_live(view)
         if args.show:
             cv2.imshow("vision", view)
             # Q or the window's X: without the X check imshow would open the window again on the next frame.
