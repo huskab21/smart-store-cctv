@@ -158,6 +158,47 @@ class SetupTest(unittest.TestCase):
             urllib.request.urlopen(urllib.request.Request(url + "/save", b'{"shelves": []}', method="POST"))
         self.assertEqual(err.exception.code, 400)
 
+    def test_dvr_stream_stays_open_between_pictures(self):
+        frame = np.random.default_rng(2).integers(0, 255, (480, 640, 3), dtype=np.uint8)
+        opened = []
+
+        class Stream:
+            def __init__(self):
+                self.open = True
+
+            def isOpened(self):  # noqa: N802 - same name as cv2.VideoCapture
+                return self.open
+
+            def read(self):
+                return True, frame
+
+            def release(self):
+                self.open = False
+
+        def fake_open(_source):
+            opened.append(Stream())
+            return opened[-1]
+
+        for name, fake in (("open_source", fake_open), ("IDLE_S", 0.2)):
+            self.addCleanup(setattr, shelf_setup, name, getattr(shelf_setup, name))
+            setattr(shelf_setup, name, fake)
+        server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler("rtsp://dvr/1", Path("unused.json")))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        url = f"http://127.0.0.1:{server.server_address[1]}/frame.jpg"
+
+        for _ in range(3):
+            self.assertTrue(urllib.request.urlopen(url).read().startswith(b"\xff\xd8"))
+        self.assertEqual(len(opened), 1)  # one connection for three pictures
+        for _ in range(50):  # closed again once the page stops asking
+            if not opened[0].open:
+                break
+            threading.Event().wait(0.1)
+        self.assertFalse(opened[0].open)
+        urllib.request.urlopen(url).read()
+        self.assertEqual(len(opened), 2)  # and reopened for the next picture
+
 
 if __name__ == "__main__":
     unittest.main()

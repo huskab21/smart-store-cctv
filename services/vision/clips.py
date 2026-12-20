@@ -37,6 +37,16 @@ PART = "recording.part.mp4"  # one per camera, overwritten: a killed detect.py l
 COUNTS = "counts.txt"
 
 
+def open_writer(path: Path, size: tuple[int, int]) -> cv2.VideoWriter:
+    """H.264 where Windows can make it (browsers and the Supabase preview play it), else MPEG-4 Part 2 (VLC only)."""
+    if sys.platform == "win32":
+        writer = cv2.VideoWriter(str(path), cv2.CAP_MSMF, cv2.VideoWriter_fourcc(*"H264"), FPS, size)
+        if writer.isOpened():
+            return writer
+    # shortcut: a Mac or Linux box writes mp4v, which no browser plays; add an H.264 writer there when one runs the watch.
+    return cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), FPS, size)
+
+
 def kind_of(event: str) -> str | None:
     if event == "theft":
         return "theft"
@@ -56,7 +66,7 @@ class ClipSaver:
         self.slot = -1  # tenth of a second of the last frame kept
         self.wall = 0.0  # wall clock at t = 0
         self.writer = None
-        self.kind = ""
+        self.kind = self.began = ""  # the worst thing in the clip, and the kind that started it
         self.events: list[dict] = []
         self.first_t = self.until_t = 0.0
         self.written = 0
@@ -121,10 +131,11 @@ class ClipSaver:
 
     def _begin(self, kind: str) -> None:
         height, width = self.before[0][1].shape[:2]
-        self.writer = cv2.VideoWriter(str(self.folder / PART), cv2.VideoWriter_fourcc(*"mp4v"), FPS, (width, height))
+        self.writer = open_writer(self.folder / PART, (width, height))
         if not self.writer.isOpened():
             raise OSError("cannot write the clip")
         self.kind, self.events, self.written, self.first_t = kind, [], 0, self.before[0][0]
+        self.began = kind
         for t, frame in self.before:
             self._write(frame, t)
         self.before.clear()
@@ -141,8 +152,10 @@ class ClipSaver:
         started = time.localtime(self.wall + self.first_t)
         video = self.folder / f"{time.strftime('%Y%m%d-%H%M%S', started)}-{self.kind}.mp4"
         (self.folder / PART).replace(video)
-        self.counts[self.kind] = self.counts.get(self.kind, 0) + 1
-        if self.kind == "normal":
+        # Counted as it began: a suspicious clip that grew into a theft still uses up a suspicious place,
+        # or clips that start under one limit and end under another would never stop coming.
+        self.counts[self.began] = self.counts.get(self.began, 0) + 1
+        if self.began == "normal":
             self.counts["normal_at"] = time.time()
         (self.folder / COUNTS).write_text(json.dumps(self.counts), encoding="utf-8")
         meta = {"shop": self.shop, "camera": self.camera, "started_at": time.strftime("%Y-%m-%dT%H:%M:%S%z", started),

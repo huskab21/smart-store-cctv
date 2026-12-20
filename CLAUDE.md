@@ -20,7 +20,12 @@ decisions live here and in PRs. Update this file in the PR that changes a decisi
   comes from the body zones. Suspicious moments are kept as short clips (`event-clips.js`). The page installs as
   an app (PWA: `manifest.webmanifest`, `sw.js` served at `/sw.js` by a rewrite in `landing/next.config.ts`).
 - `services/vision/`: Python service for an old laptop or mini PC next to the shop's DVR (most shops have no PC), reading RTSP from the DVR. RF-DETR Nano on OpenVINO (no torch at runtime),
-  ByteTrack, shelf `PolygonZone`, optional face watchlist (`faces.py`, `--watchlist`).
+  ByteTrack, the painted shelf zone, optional face watchlist (`faces.py`, `--watchlist`).
+  Shelf zone (2026-12-19): `pick_zone.py` is a brush, the owner paints over the shelves (a box took the aisle in too);
+  the file holds one outline per painted part and the zone is not drawn on the monitor picture. `shelf_change.py`:
+  a painted part with 80%+ of its pixels changed (read twice, nobody in front) is logged as `shelf_changed` and alerts.
+  `multi_cam.py` reads `threshold.txt` (points that count as theft, default 10; the shop is trying 13, where a reach
+  plus a hiding sign is no longer enough without the action model). The browser demo stays at 10.
   Cloud option (no box in the shop): the DVR registers to our server over ISUP 5.0 (gateway not written yet, needs
   Hikvision's TPP SDK) and drops event clips in `inbox/`; `clip_worker.py` runs `detect.py --clip-start` on each,
   deletes clips with nothing suspicious, keeps the rest `--keep-days` 30; `dashboard.py` is the owner's page.
@@ -36,7 +41,7 @@ decisions live here and in PRs. Update this file in the PR that changes a decisi
   «2. 2-р тавиур · Кока-Кола: дуусч байна (~20% үлдсэн)». Low must read twice (30 s apart), one message per shelf
   until it is restocked, dark frames skipped. `shelf_check.py` is the same maths as `landing/shelf/shelf-diff.js`;
   both check `landing/shelf/shelf-fixture.json` (rewrite: `SHELF_FIXTURE_WRITE=1 node --test landing/shelf/shelf-diff.test.js`).
-  Setup: `shelf_setup.py <camera>` serves `shelf_setup.html` on 127.0.0.1:8765: live view (~1 picture/s), draw round each shelf by hand
+  Setup: `shelf_setup.py <camera>` serves `shelf_setup.html` on 127.0.0.1:8765: live view (the DVR stream stays open while the page is watched, ~4 pictures/s), draw round each shelf by hand
   (`outline` points + its box `rect`; only pixels inside count, both sides), name it, pick how often to check (10 min .. 6 h, `every_min`), «Хадгалах» writes `shelves.json` + `reference.png`
   (the picture shown), «Одоо шалгах» runs the check once.
   Saved shelves stay hidden; a low one is painted red, on the page and in the Telegram photo.
