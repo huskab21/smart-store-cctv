@@ -69,6 +69,16 @@ class Live(unittest.TestCase):
         self.assertGreater(cap.clock() - t0, 0.15)
         cap.release()
 
+    def test_on_frame_sees_every_frame_even_those_the_analysis_skips(self):
+        seen = []
+        cap = LiveCapture(FakeCamera(count=20))
+        cap.on_frame = lambda frame, t: seen.append((int(frame[0, 0, 0]), t))
+        cap.thread.join(timeout=5)
+        self.assertGreaterEqual(len(seen), 18)  # nobody called read()
+        self.assertEqual([n for n, _ in seen], sorted(n for n, _ in seen))
+        self.assertGreater(seen[-1][1], seen[0][1])
+        cap.release()
+
 
 if __name__ == "__main__":
     unittest.main()
