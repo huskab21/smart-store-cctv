@@ -36,7 +36,7 @@ same router as the DVR. Later: a small mini PC instead.
    in `camera.txt` there. For the EXE installer, run `Smart-Store-Vision-Setup.exe` and enter the RTSP URL on
    the setup page. (To try it with no DVR, enter `0`: the laptop's own webcam.)
 6. The installer or `windows\install.bat` makes `.venv`, installs the packages, then opens the camera frame:
-   click the shelf corners, press Enter. That saves `zone.json`. Run it again any time; delete `zone.json` to redraw.
+   hold the left button and paint over the shelves (right button erases, wheel = brush size), press Enter. That saves `zone.json`. Run it again any time; delete `zone.json` to redraw.
 7. It now runs minimised and starts at every login. Check `logs\detect.log`: lines like
    `{"at": "...", "track": 3, "event": "enter"}` when someone stands at the shelf, and a first line
    `action model: ...action-model.json (alert at 0.83 x 3 windows)` when the action model is in use.

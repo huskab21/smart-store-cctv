@@ -20,7 +20,12 @@ decisions live here and in PRs. Update this file in the PR that changes a decisi
   comes from the body zones. Suspicious moments are kept as short clips (`event-clips.js`). The page installs as
   an app (PWA: `manifest.webmanifest`, `sw.js` served at `/sw.js` by a rewrite in `landing/next.config.ts`).
 - `services/vision/`: Python service for an old laptop or mini PC next to the shop's DVR (most shops have no PC), reading RTSP from the DVR. RF-DETR Nano on OpenVINO (no torch at runtime),
-  ByteTrack, shelf `PolygonZone`, optional face watchlist (`faces.py`, `--watchlist`).
+  ByteTrack, the painted shelf zone, optional face watchlist (`faces.py`, `--watchlist`).
+  Shelf zone (2026-12-19): `pick_zone.py` is a brush, the owner paints over the shelves (a box took the aisle in too);
+  the file holds one outline per painted part and the zone is not drawn on the monitor picture. `shelf_change.py`:
+  a painted part with 80%+ of its pixels changed (read twice, nobody in front) is logged as `shelf_changed` and alerts.
+  `multi_cam.py` reads `threshold.txt` (points that count as theft, default 10; the shop is trying 13, where a reach
+  plus a hiding sign is no longer enough without the action model). The browser demo stays at 10.
   Cloud option (no box in the shop): the DVR registers to our server over ISUP 5.0 (gateway not written yet, needs
   Hikvision's TPP SDK) and drops event clips in `inbox/`; `clip_worker.py` runs `detect.py --clip-start` on each,
   deletes clips with nothing suspicious, keeps the rest `--keep-days` 30; `dashboard.py` is the owner's page.
