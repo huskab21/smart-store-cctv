@@ -141,6 +141,8 @@ def main() -> int:
     ap.add_argument("--no-actions", action="store_true", help="rules only: do not load an action model")
     ap.add_argument("--fisheye", action="store_true", help="ceiling 360° camera: unwrap the circle into upright strips first")
     ap.add_argument("--actions-min", type=float, help="min model probability 0..1 for a model alert (default: the bar saved in the model file)")
+    ap.add_argument("--conceal-dwell-ms", type=float, default=Rules.conceal_dwell_ms, help="how long a hand must stay in "
+                    "pocket/chest/bag to count as hiding; raise it where people are flagged before they hide anything")
     ap.add_argument("--camera", default="", help="camera name put in every event line and alert, e.g. 5 (multi_cam.py sets it)")
     ap.add_argument("--no-alerts", action="store_true", help="log only: no popup or Telegram for thefts (multi_cam.py sets it "
                     "while alerts_off.txt exists); the events still go to the log and camera_monitor.py")
@@ -207,7 +209,7 @@ def main() -> int:
     shelf_box = (*corners.min(axis=0), *corners.max(axis=0))
     shelf_change = ShelfChange([[{"x": x / width, "y": y / height} for x, y in ring.tolist()] for ring in rings])
     # At 5 frames/s one missed pose is 200 ms: the grace must cover at least one frame gap.
-    rules = Rules(aspect=width / height, drop_grace_ms=max(200, 1500 / args.rate))
+    rules = Rules(aspect=width / height, drop_grace_ms=max(200, 1500 / args.rate), conceal_dwell_ms=args.conceal_dwell_ms)
     people: dict = {}  # track id -> (hands, last seen s)
     at_shelf_s: dict = {}  # track id -> last time (s) its box touched the shelf, for --actions
     flagged: dict = {}  # track id -> time (s) until its label stays «Сэжигтэй» in the --show window
