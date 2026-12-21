@@ -49,7 +49,8 @@ decisions live here and in PRs. Update this file in the PR that changes a decisi
   `requirements-shelf.txt` wheels inside (no install, no pip), asks camera + Telegram, starts `windows/shelf-run.bat`
   at login, desktop «Тавиур тохируулах» = `windows/shelf-setup.bat`. shelf.py restarts itself when shelves are re-saved.
 - Missed thefts (2026-12-21): `recorder.py <rtsp>` keeps the last 30 min of a camera in `buffer/` (60 s files named by start time);
-  `mark.py <file> <start_s> <end_s> <label>` cuts the theft into `labeled/` + `labels.csv`, a dataset for `train.py --data`.
+  `mark.py <file> <start_s> <end_s> <label>` cuts the theft into `labeled/` + `labels.csv`, a dataset for `train.py --data`;
+  `mark.py 13:28:41 13:28:44 <label>` takes the clock shown in the picture instead (`clock_ahead.txt`: seconds that clock runs ahead of the PC's).
   `detect.py --conceal-dwell-ms` tunes the hide time per site (default 400; the school's side-view camera runs 900).
 - `tools/`: `replay.mjs` (replay a demo recording), `score.mjs` (alerts vs marks).
 

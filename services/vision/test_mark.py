@@ -35,6 +35,17 @@ class Mark(unittest.TestCase):
             clip.release()
             self.assertAlmostEqual(seconds, 7, delta=0.5)  # 2..9 s: LEAD before, TAIL after
 
+    def test_screen_clock(self):
+        with tempfile.TemporaryDirectory() as d:
+            mark.BUFFER, mark.AHEAD = Path(d), Path(d) / "clock_ahead.txt"
+            for name in ("2026-12-21_13-27-25.mp4", "2026-12-21_13-28-25.mp4"):
+                (mark.BUFFER / name).touch()
+            mark.AHEAD.write_text("6")  # the first picture of the 13:28:25 file shows 13:28:31
+            self.assertEqual(mark.from_clock("13:28:41", "13:28:44"), ("2026-12-21_13-28-25.mp4", 10.0, 13.0))
+            self.assertEqual(mark.from_clock("13:28:30", "13:28:33"), ("2026-12-21_13-27-25.mp4", 59.0, 62.0))
+            with self.assertRaises(SystemExit):  # already rolled out of the buffer
+                mark.from_clock("13:00:00", "13:00:05")
+
 
 if __name__ == "__main__":
     unittest.main()

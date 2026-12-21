@@ -357,7 +357,8 @@ def main() -> int:
             ids = [int(i) for i in detections.tracker_id]
             colours = np.array([int(i in flagged) for i in ids], dtype=int)  # 0 normal (green), 1 suspicious (red)
             texts = [person_label(i, i in flagged, actions.prob(i) if actions else None, cyrillic)
-                     + (f" · оноо {sum(e[1] for e in scores[i].entries)}" if i in scores and cyrillic else "") for i in ids]
+                     # always shown, 0 too: with no number the owner took the score for broken
+                     + (f" · оноо {sum(e[1] for e in scores[i].entries) if i in scores else 0}" if cyrillic else "") for i in ids]
             overlay[0] = (detections, colours, texts)
             if args.show or not smooth:
                 view = draw(frame, overlay[0])
