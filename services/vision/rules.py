@@ -30,6 +30,15 @@ class Rules:
     aspect: float = 1  # frame width / height: zones are sized in pixels
     drop_grace_ms: float = 200  # a hand lost for less than this keeps its zone
     cooldown_ms: float = 1500  # after an alert, ignore idle events this long
+    # Python only, off like rules.js: an empty hand on the person's own pocket or chest is not at the shelf, even
+    # where the picture puts the painted zone behind it (detect.py --own-body-first, a camera that looks along the shelf).
+    own_body_first: bool = False
+    # Python only, off like rules.js: a hand that stays at the shelf after putting an item back may take the next one
+    # in the same reach (detect.py --repick). Without it that second item is never "picked" and hiding it is not seen.
+    repick: bool = False
+    # Python only, off like rules.js: one picture where the hiding hand reads as "shelf" (the painted zone behind the
+    # body) is a blip like a lost hand, not the end of the hiding move (detect.py --hide-grace).
+    hide_grace: bool = False
 
 
 @dataclass(frozen=True)
@@ -103,12 +112,13 @@ def _in_rect(p: Point, r: tuple[float, float, float, float]) -> bool:
     return min(r[0], r[2]) <= p[0] <= max(r[0], r[2]) and min(r[1], r[3]) <= p[1] <= max(r[1], r[3])
 
 
-def classify_zone(hand: Point | None, body, shelf: list[Point], bags: list, holding: bool) -> str:
-    """Shelf wins for an empty hand; while holding, hiding places win (the body overlaps the shelf outline)."""
+def classify_zone(hand: Point | None, body, shelf: list[Point], bags: list, holding: bool, body_first: bool = False) -> str:
+    """Shelf wins for an empty hand; while holding, hiding places win (the body overlaps the shelf outline).
+    body_first (Rules.own_body_first): hiding places win for an empty hand too."""
     if hand is None:
         return "none"
     in_shelf = in_polygon(hand, shelf)
-    if in_shelf and not holding:
+    if in_shelf and not holding and not body_first:
         return "shelf"
     if any(_in_rect(hand, b) for b in bags):
         return "bag"
@@ -124,7 +134,8 @@ def step_hand(prev: Hand, zone: str, now: float, cfg: Rules) -> tuple[Hand, str 
 
     Other events: picked, put_back, hold_timeout, hand_in_pocket.
     """
-    if zone == "none" and prev.zone != "none" and now - prev.last_seen < cfg.drop_grace_ms:
+    blip = zone == "none" or (cfg.hide_grace and zone == "shelf" and prev.phase == "holding" and prev.zone in HIDE_PLACES)
+    if blip and prev.zone != "none" and now - prev.last_seen < cfg.drop_grace_ms:
         return prev, None  # short loss of the hand: keep the zone, never fire on a guessed frame
     s = replace(prev, last_seen=now)
     same_move = zone in HIDE_PLACES and s.zone in HIDE_PLACES  # pocket <-> chest <-> bag is one hiding move
@@ -147,7 +158,7 @@ def step_hand(prev: Hand, zone: str, now: float, cfg: Rules) -> tuple[Hand, str 
     if s.fired:
         return s, None
     if zone == "shelf" and s.left_shelf and dwell >= cfg.shelf_dwell_ms:
-        return replace(s, fired=True, phase="idle"), "put_back"
+        return replace(s, fired=not cfg.repick, phase="idle", zone_since=now), "put_back"
     if zone in HIDE_PLACES and dwell >= cfg.conceal_dwell_ms:
         return replace(s, fired=True, phase="idle", cooldown_until=now + cfg.cooldown_ms), f"suspicious:{zone}"
     if zone != "shelf" and now - s.holding_since > cfg.hold_timeout_ms:
@@ -164,7 +175,7 @@ def step_person(hands: dict[str, Hand], lms: Landmarks | None, shelf: list[Point
         prev = hands.get(side) or Hand(zone_since=now, last_seen=now)
         point = hand_point(lms, side, cfg) if lms else None
         # shortcut: no bag boxes (the demo finds bags with EfficientDet); add RF-DETR handbag/backpack when bags matter.
-        state, event = step_hand(prev, classify_zone(point, body, shelf, [], prev.phase == "holding"), now, cfg)
+        state, event = step_hand(prev, classify_zone(point, body, shelf, [], prev.phase == "holding", cfg.own_body_first), now, cfg)
         out[side] = state
         if event:
             events.append((side, event))

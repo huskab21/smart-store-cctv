@@ -5,6 +5,8 @@ or red «Сэжигтэй» with their score; the painted shelf zone is not draw
 10 points) names the tile «сэжигтэй» for a minute (owner, 2026-12-19: no red frame, not the word theft) and goes to the list on the right with the camera and time; hiding
 signs under that and shelf parts that changed (shelf_change.py) are listed in orange.
 Click a tile to enlarge it, click again (or Esc) for all cameras. F11 full screen, Q quits.
+The bar under the picture rewinds recorder.py's buffer: «Зогсоох» (or Space) freezes the picture, the arrows step
+back and forth; the bar shows the camera's clock of that moment, the time to give mark.py for a missed theft.
 
 It reads those pictures and the logs only: no stream is opened and no model runs, so it adds little load.
 """
@@ -21,12 +23,16 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
+import mark
+from box_log import BoxReader
+from labels import draw_people
 from live_picture import LiveReader
 from multi_cam import APP, LIVE, LOGS, alerts_off, read_channels
 
 STALE_S = 20  # no new picture this long: the camera is not being watched (stream down, detector restarting)
 THEFT_HOLD_S = 60  # a tile stays «сэжигтэй» this long after a theft
 MAX_EVENTS = 40
+BAR_H = 54  # the rewind bar under the picture
 BG, PANEL, RED, ORANGE, GREY = "#0b0b0b", "#161616", "#dc2626", "#f59e0b", "#9ca3af"
 FONT = next((f for f in ("C:/Windows/Fonts/segoeui.ttf", "C:/Windows/Fonts/arial.ttf") if Path(f).exists()), None)
 SIGN_TEXT = {"suspicious": "нуусан", "model": "AI: нуух хөдөлгөөн"}
@@ -113,10 +119,14 @@ class Monitor:
         self.root.title("Хяналтын дэлгэц")
         self.root.configure(bg=BG)
         mons = monitors()
-        x, y, w, h, _ = next((m for m in mons if not m[4]), mons[0])  # a second monitor first
+        x, y, w, h, only = next((m for m in mons if not m[4]), mons[0])  # a second monitor first
+        # Full screen on a second monitor (the watch screen). On the PC's only screen a window in the right half:
+        # full screen there covered the terminal and browser the owner was working in. F11 switches.
+        self.full = not only
+        if only:
+            x, y, w, h = x + w // 2, y + 40, w // 2, h - 240  # less the title bar and the taskbar
         self.root.geometry(f"{w}x{h}+{x}+{y}")
-        self.full = True
-        self.root.attributes("-fullscreen", True)
+        self.root.attributes("-fullscreen", self.full)
 
         side = tk.Frame(self.root, bg=PANEL, width=330)
         side.pack(side="right", fill="y")
@@ -130,6 +140,27 @@ class Monitor:
         tk.Button(side, text="✕ Гарах", font=("Segoe UI", 13, "bold"), bg="#2b2b2b", fg="white", relief="flat",
                   command=self.root.destroy).pack(fill="x", padx=12, pady=12)
         self.add_line(f"{time.strftime('%H:%M')} Хяналт эхэллээ: камер {', '.join(map(str, self.channels))}", "info")
+
+        # Rewind: still = the frozen or recorded picture shown instead of the live one (None = live).
+        self.tape, self.still, self.playing, self.shown = mark.Tape(), None, False, ""
+        self.boxes = BoxReader(APP / "boxes")  # detect.py --boxes: the tags of the moment rewound to
+        bar = tk.Frame(self.root, bg=PANEL, height=BAR_H)
+        bar.pack(side="bottom", fill="x")
+        bar.pack_propagate(False)
+
+        def button(text, command):
+            b = tk.Button(bar, text=text, font=("Segoe UI", 10, "bold"), bg="#2b2b2b", fg="white", relief="flat",
+                          takefocus=0, command=command)
+            b.pack(side="left", padx=2, pady=8)
+            return b
+
+        self.status = tk.Label(bar, font=("Segoe UI", 12, "bold"), fg="white", bg=PANEL, width=8)  # first: never cut off
+        self.status.pack(side="left", padx=6)
+        self.live_button = button("⏸ Зогсоох", self.pause)
+        for text, seconds in (("◀ 10с", -10), ("◀ 5с", -5), ("◀ 1с", -1), ("1с ▶", 1), ("5с ▶", 5), ("10с ▶", 10)):
+            button(text, lambda s=seconds: self.jump(s))
+        self.play_button = button("▶ Тоглуулах", self.play)
+        self.root.bind("<space>", lambda e: self.pause())
 
         self.canvas = tk.Label(self.root, bg=BG, bd=0, highlightthickness=0)
         self.canvas.pack(side="left", fill="both", expand=True)
@@ -156,6 +187,50 @@ class Monitor:
         if 0 <= i < len(self.channels):
             self.big = self.channels[i]
 
+    def pause(self):
+        """Freezes the picture; pressed again, back to the live one."""
+        if self.still is not None:
+            self.still, self.playing = None, False
+            return
+        self.tape.close()
+        self.still, self.tape.t = self.cache.get(self.big or self.channels[0], (0, None))[1], time.time()
+
+    def jump(self, seconds: float):
+        if self.still is None:
+            self.pause()
+        picture = self.tape.seek(self.tape.t + seconds)
+        if picture is None:
+            self.add_line("Бичлэг алга: recorder.py ажиллаж байна уу?", "info")
+        else:
+            self.still = self.dressed(picture)
+
+    def dressed(self, picture: np.ndarray) -> np.ndarray:
+        """A buffer picture as the live one looked: its shape (the buffer's stream is narrower) and the people's tags."""
+        live = self.cache.get(self.big or self.channels[0], (0, None))[1]
+        view = cv2.resize(picture, live.shape[1::-1]) if live is not None else picture.copy()
+        rows = self.boxes.at(self.tape.t)
+        if rows:
+            h, w = view.shape[:2]
+            draw_people(view, np.array([r[:4] for r in rows]) * (w, h, w, h), [r[4] for r in rows], [r[5] for r in rows])
+        return view
+
+    def play(self):
+        if self.tape.cap is None:  # from the live or the frozen picture: the recording starts 10 s back
+            self.jump(-10)
+        self.playing = not self.playing and self.still is not None
+
+    def clock(self, t: float | None) -> str:
+        """A moment as the camera's own clock shows it in the picture."""
+        return "—" if t is None else time.strftime("%H:%M:%S", time.localtime(t + mark.clock_ahead()))
+
+    def bar_text(self):
+        text = "Шууд" if self.still is None else self.clock(self.tape.t)
+        if text != self.shown:
+            self.shown = text
+            self.status.configure(text=text)
+            self.live_button.configure(text="⏸ Зогсоох" if self.still is None else "● Шууд руу")
+        self.play_button.configure(text="⏸ Түр зогсоох" if self.playing else "▶ Тоглуулах")
+
     def add_line(self, text: str, tag: str):
         self.events.configure(state="normal")
         self.events.insert("1.0", text + "\n", tag)
@@ -176,10 +251,14 @@ class Monitor:
                         self.root.bell()
                 elif name == "shelf_changed":
                     self.add_line(f"{at} Камер {ch}: тавиурын {ev.get('part')}-р хэсэг {ev.get('changed', 0):.0%} өөрчлөгдсөн", "sign")
+                elif name == "theft_dropped":  # detect.py --verify-shelf
+                    self.add_line(f"{at} Камер {ch}: гар хүрсэн ч тавиураас юм аваагүй (#{ev.get('track')})", "info")
                 elif name.startswith(("suspicious:", "model:")):
                     self.add_line(f"{at} Камер {ch}: {SIGN_TEXT[name.split(':')[0]]} · оноо хүрээгүй (#{ev.get('track')})", "sign")
 
     def picture(self, ch: int):
+        if self.still is not None:
+            return self.still, 0.0
         new = self.readers[ch].read()
         if new is not None:
             self.cache[ch] = (time.time(), new)
@@ -197,8 +276,9 @@ class Monitor:
             frame[y:y + sh, x:x + sw] = cv2.resize(img, (sw, sh))
         theft = self.theft_until.get(ch, 0) > time.time()
         stale = img is None or age > STALE_S
-        tag = caption(f"Камер {ch}" + (" · сэжигтэй" if theft else " · хянагдахгүй байна" if stale else ""),
-                      (245, 158, 11) if theft else (60, 60, 60) if stale else (0, 0, 0), max(14, h // 16))
+        replay = self.still is not None
+        tag = caption(f"Камер {ch}" + (" · бичлэг" if replay else " · сэжигтэй" if theft else " · хянагдахгүй байна" if stale else ""),
+                      (235, 99, 37) if replay else (245, 158, 11) if theft else (60, 60, 60) if stale else (0, 0, 0), max(14, h // 16))
         th, tw = min(tag.shape[0], h), min(tag.shape[1], w)
         frame[y0:y0 + th, x0:x0 + tw] = tag[:th, :tw]
         cv2.rectangle(frame, (x0, y0), (x0 + w - 1, y0 + h - 1), (40, 40, 40), 1)
@@ -208,10 +288,15 @@ class Monitor:
         self.read_events()
         # From the window, not the label: a label sized by its own picture would grow every tick.
         w = max(self.root.winfo_width() - 330, 100)
-        h = max(self.root.winfo_height(), 100)
+        h = max(self.root.winfo_height() - BAR_H, 100)
         frame = np.full((h, w, 3), 11, np.uint8)
-        if self.big is not None:
-            self.tile(frame, self.big, 0, 0, w, h)
+        if self.playing:
+            picture = self.tape.step()  # None at the end of the recording: the last picture stays until more is recorded
+            if picture is not None:
+                self.still = self.dressed(picture)
+        self.bar_text()
+        if self.big is not None or self.still is not None:  # the buffer holds one camera: the recording fills the screen
+            self.tile(frame, self.big or self.channels[0], 0, 0, w, h)
             self.layout = (1, 1, w, h)
         else:
             n = len(self.channels)
