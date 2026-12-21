@@ -48,6 +48,11 @@ decisions live here and in PRs. Update this file in the PR that changes a decisi
   Setup.exe (`windows/setup.iss`, built by CI or `windows/build-installer.ps1`): embeddable Python 3.12 with
   `requirements-shelf.txt` wheels inside (no install, no pip), asks camera + Telegram, starts `windows/shelf-run.bat`
   at login, desktop «Тавиур тохируулах» = `windows/shelf-setup.bat`. shelf.py restarts itself when shelves are re-saved.
+- `services/vision/cut_busy.py` (2026-12-21): cuts the busiest minutes of long DVR recordings (`.dav` -> mp4 with
+  `ffmpeg -an -c:v copy -tag:v hvc1`, HEVC 2560x1440) into `normal` clips plus a `labels.csv` for `train.py --data`.
+  Only for footage where nobody stole. First run: 12/15 ch1 (14 h), 31 clips, person found in only 48% of poses (the
+  motion gate calls 91% of daytime seconds moving). Trained `--poses frame` with the old `data/`: 78 of 89 lab thefts,
+  0 of 31 shop clips alert. No shop theft to measure on yet; the model stays in `data/models/`, not in git.
 - `tools/`: `replay.mjs` (replay a demo recording), `score.mjs` (alerts vs marks).
 
 ## Checks (run before saying a task is done)
@@ -55,7 +60,7 @@ decisions live here and in PRs. Update this file in the PR that changes a decisi
 ```bash
 node --test landing/demo/*.test.js landing/shelf/*.test.js tools/*.test.mjs
 (cd landing && npm run lint && npm run build)
-cd services/vision && .venv/bin/python -m unittest test_faces test_detect test_rules test_actions test_cloud test_action_model test_train test_updater test_shelf test_clips test_live_capture
+cd services/vision && .venv/bin/python -m unittest test_faces test_detect test_rules test_actions test_cloud test_action_model test_train test_updater test_shelf test_clips test_live_capture test_cut_busy
 ```
 
 On Windows the Python is `.venv/Scripts/python` (Git Bash) and `data/` is a plain folder unless you link it.
