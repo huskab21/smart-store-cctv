@@ -35,6 +35,36 @@ class Mark(unittest.TestCase):
             clip.release()
             self.assertAlmostEqual(seconds, 7, delta=0.5)  # 2..9 s: LEAD before, TAIL after
 
+    def test_across_files_and_tape(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
+            mark.BUFFER, mark.OUT = Path(d) / "buffer", Path(d) / "labeled"
+            mark.BUFFER.mkdir()
+            names = ("2026-12-21_13-28-25.mp4", "2026-12-21_13-28-30.mp4", "2026-12-21_13-28-35.mp4")
+            for n, name in enumerate(names):  # 5 s each, every picture painted with its file's number
+                writer = cv2.VideoWriter(str(mark.BUFFER / name), cv2.VideoWriter_fourcc(*"mp4v"), 10, (64, 48))
+                for _ in range(50):
+                    writer.write(np.full((48, 64, 3), 60 * n, np.uint8))
+                writer.release()
+            mark.mark(names[1], 1, 2, "pocket", "")  # LEAD reaches back into the first file, TAIL stays in the second
+            with open(mark.OUT / "labels.csv", newline="", encoding="utf-8") as f:
+                (row,) = csv.DictReader(f)
+            self.assertEqual((row["start_s"], row["end_s"]), ("4.0", "5.0"))
+            clip = cv2.VideoCapture(str(mark.OUT / row["file"]))
+            self.assertAlmostEqual(clip.get(cv2.CAP_PROP_FRAME_COUNT) / 10, 7, delta=0.5)
+            clip.release()
+
+            tape = mark.Tape()  # the newest file counts as still being written: the tape ends with the second
+            began = mark.tape()[0][0]
+            self.assertLess(tape.seek(began + 2)[0, 0, 0], 30)
+            for _ in range(35):  # 3.5 s on: plays into the second file
+                picture = tape.step()
+            self.assertGreater(picture[0, 0, 0], 30)
+            self.assertAlmostEqual(tape.t, began + 5.5, delta=0.3)
+            self.assertEqual(mark.locate(tape.t)[0], names[1])
+            tape.seek(began + 999)  # past the end: the last picture there is
+            self.assertAlmostEqual(tape.t, began + 10, delta=0.3)
+            tape.close()
+
     def test_screen_clock(self):
         with tempfile.TemporaryDirectory() as d:
             mark.BUFFER, mark.AHEAD = Path(d), Path(d) / "clock_ahead.txt"

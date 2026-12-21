@@ -20,6 +20,7 @@ import supervision as sv
 from trackers import ByteTrackTracker
 
 import clips
+from box_log import BoxWriter
 from action_watch import ActionWatch
 from alerts import notify
 from detector import MotionGate, detect_people, load_detector
@@ -28,10 +29,12 @@ from labels import FLAG_S, draw_people, find_font, person_label
 from live_picture import LiveWriter
 
 ALERT_GAP_S = 60.0  # seconds between two alerts about the same person
+VERIFY_WAIT_S = 15.0  # --verify-shelf: a person still in front of the spot this long after a theft gets the alert anyway
 from poses import PoseFinder
-from rules import Rules, step_person
+from rules import Rules, hand_point, step_person
 from score import ALERT_THRESHOLD, ScoreState, signal_from_event, step_score, theft_text
 from shelf_change import ShelfChange
+from shelf_proof import ShelfProof
 from screen_source import LiveCapture, open_source
 
 DEFAULT_MODEL = Path(__file__).parent / "models" / "rfdetr-nano.xml"
@@ -141,11 +144,22 @@ def main() -> int:
     ap.add_argument("--no-actions", action="store_true", help="rules only: do not load an action model")
     ap.add_argument("--fisheye", action="store_true", help="ceiling 360° camera: unwrap the circle into upright strips first")
     ap.add_argument("--actions-min", type=float, help="min model probability 0..1 for a model alert (default: the bar saved in the model file)")
+    ap.add_argument("--own-body-first", action="store_true", help="a hand on the person's own pocket or chest is not taking "
+                    "from the shelf, even where the picture puts the painted zone behind it (a camera that looks along the shelf)")
+    ap.add_argument("--repick", action="store_true", help="a hand still at the shelf after putting an item back can pick "
+                    "the next one in the same reach (a desk people touch before they take something)")
+    ap.add_argument("--hide-grace", action="store_true", help="one picture where a hiding hand reads as at the shelf "
+                    "does not restart --conceal-dwell-ms (the painted zone lies behind the body)")
+    ap.add_argument("--verify-shelf", action="store_true", help="a theft that began with a hand at the shelf is reported only "
+                    "if that spot of the shelf looks different once the person has stepped away (shelf_proof.py); a hand "
+                    "that only rested there is logged as theft_dropped")
     ap.add_argument("--conceal-dwell-ms", type=float, default=Rules.conceal_dwell_ms, help="how long a hand must stay in "
                     "pocket/chest/bag to count as hiding; raise it where people are flagged before they hide anything")
     ap.add_argument("--camera", default="", help="camera name put in every event line and alert, e.g. 5 (multi_cam.py sets it)")
     ap.add_argument("--no-alerts", action="store_true", help="log only: no popup or Telegram for thefts (multi_cam.py sets it "
                     "while alerts_off.txt exists); the events still go to the log and camera_monitor.py")
+    ap.add_argument("--boxes", type=Path, help="folder that keeps what was drawn on each analysed frame (box_log.py), "
+                    "so camera_monitor.py can show the tags again when the owner rewinds")
     ap.add_argument("--live", type=Path, help="write the labelled picture to this file, a live_picture.py map "
                     "(the --show view without a window; camera_monitor.py shows them)")
     ap.add_argument("--pose-rate", type=float, default=10, help="poses per second for the action model, read in each watched person's "
@@ -209,7 +223,8 @@ def main() -> int:
     shelf_box = (*corners.min(axis=0), *corners.max(axis=0))
     shelf_change = ShelfChange([[{"x": x / width, "y": y / height} for x, y in ring.tolist()] for ring in rings])
     # At 5 frames/s one missed pose is 200 ms: the grace must cover at least one frame gap.
-    rules = Rules(aspect=width / height, drop_grace_ms=max(200, 1500 / args.rate), conceal_dwell_ms=args.conceal_dwell_ms)
+    rules = Rules(aspect=width / height, drop_grace_ms=max(200, 1500 / args.rate), conceal_dwell_ms=args.conceal_dwell_ms,
+                  own_body_first=args.own_body_first, repick=args.repick, hide_grace=args.hide_grace)
     people: dict = {}  # track id -> (hands, last seen s)
     at_shelf_s: dict = {}  # track id -> last time (s) its box touched the shelf, for --actions
     flagged: dict = {}  # track id -> time (s) until its label stays «Сэжигтэй» in the --show window
@@ -220,6 +235,9 @@ def main() -> int:
 
     alerted: dict = {}  # track id -> time (s) of its last popup / Telegram message
     scores: dict = {}  # track id -> ScoreState (score.py): only --threshold points in 30 s is theft and alerts
+    proof = ShelfProof() if args.verify_shelf else None
+    picks: dict = {}  # track id -> [(time s, the spot its hand picked at as it was before, shelf_proof.py)]
+    waiting: list = []  # thefts not reported yet: (track, time s, hit, detail, spots), until the person steps away
 
     def alert(track: int, at_s: float, text: str) -> None:
         """One alert per person a minute: every event still goes to the log, but a stack of popups helps nobody."""
@@ -234,9 +252,16 @@ def main() -> int:
         state, score, hit = step_score(scores.get(track, ScoreState()), [signal], at_s * 1000, args.threshold)
         scores[track] = state
         if hit:
-            flagged[track] = at_s + FLAG_S
-            at = emit({"t": at_s, "track": track, "event": "theft", "score": hit["score"], "signals": hit["signals"]}, args.clip_start)
-            alert(track, at_s, f"{at} {theft_text(hit)} (#{track}){detail}")
+            spots = [kept for at, kept in picks.get(track, []) if at_s - at <= 30]
+            if spots:
+                waiting.append((track, at_s, hit, detail, spots))
+            else:
+                theft(track, at_s, hit, detail, at_s)
+
+    def theft(track: int, at_s: float, hit: dict, detail: str, now_s: float) -> None:
+        flagged[track] = now_s + FLAG_S
+        at = emit({"t": at_s, "track": track, "event": "theft", "score": hit["score"], "signals": hit["signals"]}, args.clip_start)
+        alert(track, at_s, f"{at} {theft_text(hit)} (#{track}){detail}")
 
     def ask_model(track: int, at_s: float, landmarks, zones: tuple[str, ...]) -> None:
         hit = actions.add(track, at_s, landmarks, zones)
@@ -257,6 +282,7 @@ def main() -> int:
         return draw_people(picture.copy(), found.xyxy, colours, texts)
 
     write_live = LiveWriter(args.live).write if args.live else None
+    box_log = BoxWriter(args.boxes) if args.boxes else None
 
     # Live stream: the monitor's picture comes from its own thread, the newest camera frame with the boxes of the
     # last analysed one. Written only after each analysis (0.1-0.6 s a frame, less with 9 cameras) it jumped.
@@ -309,6 +335,20 @@ def main() -> int:
             if not args.no_alerts:
                 notify((f"Камер {args.camera}: " if args.camera else "") + f"{at} Тавиурын {part}-р хэсэг {share:.0%} өөрчлөгдлөө")
 
+        if proof:
+            proof.see(frame, detections.xyxy.reshape(-1, 4) / (width, height, width, height))
+            still = []
+            for track, at_s, hit, detail, spots in waiting:
+                seen = [proof.changed(kept) for kept in spots]
+                if True in seen or t - at_s > VERIFY_WAIT_S:  # never stepped away: a false alert is better than a missed theft
+                    theft(track, at_s, hit, detail, t)
+                elif None in seen:
+                    still.append((track, at_s, hit, detail, spots))
+                else:
+                    emit({"t": t, "track": track, "event": "theft_dropped", "score": hit["score"], "reason": "shelf unchanged"}, args.clip_start)
+            waiting = still
+            picks = {k: kept for k, v in picks.items() if (kept := [p for p in v if t - p[0] <= 30])}
+
         # Pose only for people at the shelf or still holding an item: the pose model is the costly part.
         watched = {}
         for track, box in zip(detections.tracker_id, detections.xyxy):
@@ -325,6 +365,8 @@ def main() -> int:
             for side, event in events:
                 emit({"t": t, "track": track, "event": event, "hand": side}, args.clip_start)
                 signal = signal_from_event(event)
+                if proof and event == "picked" and (point := hand_point(landmarks, side, rules)):
+                    picks.setdefault(track, []).append((t, proof.before(point)))
                 if signal:
                     place = f" · бараагаа {PLACE_TEXT[event.split(':')[1]]} хийсэн" if event.startswith("suspicious:") else ""
                     add_signal(track, t, signal, place)
@@ -360,6 +402,8 @@ def main() -> int:
                      # always shown, 0 too: with no number the owner took the score for broken
                      + (f" · оноо {sum(e[1] for e in scores[i].entries) if i in scores else 0}" if cyrillic else "") for i in ids]
             overlay[0] = (detections, colours, texts)
+            if box_log and ids:
+                box_log.add(time.time(), detections.xyxy / (width, height, width, height), colours, texts)
             if args.show or not smooth:
                 view = draw(frame, overlay[0])
         if args.live and not smooth:
@@ -403,6 +447,8 @@ def main() -> int:
         ok, frame = cap.read()
         index += step
 
+    for track, at_s, hit, detail, spots in waiting:  # the stream ended before the person stepped away
+        theft(track, at_s, hit, detail, at_s)
     cap.release()
     if SAVER:
         SAVER.close()

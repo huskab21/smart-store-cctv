@@ -46,6 +46,24 @@ class StateMachineTest(unittest.TestCase):
                          ["picked", "put_back", "hand_in_pocket"])
         self.assertEqual(run([("shelf", 400), ("none", 9000), ("pocket", 800)]), ["picked", "hold_timeout", "hand_in_pocket"])
 
+    def test_repick_a_hand_that_stays_at_the_shelf_after_a_put_back_picks_again(self):
+        # School camera, 2026-12-21 14:55: a hand touched the desk, came back to it ("put_back") and in that same
+        # reach took earphones and hid them under the jacket. No second "picked", so no alert.
+        steps = [("shelf", 400), ("none", 500), ("shelf", 1000), ("chest", 500)]
+        self.assertEqual(run(steps), ["picked", "put_back"])  # the default, as rules.js
+        self.assertEqual(run(steps, Rules(repick=True)), ["picked", "put_back", "picked", "suspicious:chest"])
+        back = [("shelf", 400), ("none", 500), ("shelf", 400), ("none", 300), ("pocket", 800)]  # put back, then leave
+        self.assertEqual(run(back, Rules(repick=True)), ["picked", "put_back", "hand_in_pocket"])
+
+    def test_hide_grace_one_shelf_picture_does_not_restart_the_hiding_dwell(self):
+        # Same visit: the hand lay on the chest for 2 s but one picture in the middle read "shelf" (the desk behind
+        # him), so the 900 ms dwell of that camera never filled.
+        steps = [("shelf", 400), ("chest", 250), ("shelf", 50), ("chest", 250)]
+        self.assertEqual(run(steps), ["picked"])
+        self.assertEqual(run(steps, Rules(hide_grace=True)), ["picked", "suspicious:chest"])
+        back = [("shelf", 400), ("chest", 250), ("shelf", 600)]  # really back at the shelf: still a put_back
+        self.assertEqual(run(back, Rules(hide_grace=True)), ["picked", "put_back"])
+
     def test_pocket_to_chest_is_one_hiding_move(self):
         self.assertEqual(run([("shelf", 400), ("pocket", 250), ("chest", 250)]), ["picked", "suspicious:chest"])
 
@@ -63,6 +81,15 @@ class ZonesTest(unittest.TestCase):
         body = body_zones(front_pose(), CFG)
         self.assertEqual(classify_zone((0.58, 0.63), body, [(0, 0), (1, 0), (1, 0.1)], [], True), "pocket")
         self.assertEqual(classify_zone((0.5, 0.45), body, [(0, 0), (1, 0), (1, 0.1)], [], True), "chest")
+
+    def test_own_body_first_a_hand_on_the_body_is_not_at_the_shelf_behind_it(self):
+        # School camera, 2026-12-21: a man leaning on the painted desk took his phone out of his pocket; in the
+        # picture his hands lay over the desk behind him, so both were "picked" and the pocket made it a theft.
+        body, desk = body_zones(front_pose(), CFG), [(0, 0.3), (1, 0.3), (1, 0.8), (0, 0.8)]
+        self.assertEqual(classify_zone((0.58, 0.63), body, desk, [], False), "shelf")  # the default: shelf wins
+        self.assertEqual(classify_zone((0.58, 0.63), body, desk, [], False, True), "pocket")
+        self.assertEqual(classify_zone((0.5, 0.45), body, desk, [], False, True), "chest")
+        self.assertEqual(classify_zone((0.9, 0.5), body, desk, [], False, True), "shelf")  # reached away from the body
 
     def test_side_view_chest_reaches_toward_the_nose(self):
         lms = front_pose()
