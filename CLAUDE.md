@@ -58,6 +58,11 @@ decisions live here and in PRs. Update this file in the PR that changes a decisi
   `--verify-shelf` (`shelf_proof.py`: a theft is reported only if the picture round the hand changed since before the person came, else `theft_dropped`),
   `--repick` (a hand still at the shelf after a `put_back` can pick the next item), `--hide-grace` (one picture read as
   "shelf" does not restart the hide time). `--boxes <dir>` logs the person boxes (`box_log.py`) so the monitor draws them on rewound pictures.
+  School pilot camera (2026-12-21, side view, desk at hip height): runs `--repick --hide-grace --verify-shelf --conceal-dwell-ms 900`
+  and not `--own-body-first`, which read a hand on the desk as "own pocket" so nothing was ever "picked" (8 staged thefts
+  missed with it, 5 of those 8 caught without it on replay; one normal clip then alerts). Its 16 marked clips (14 thefts,
+  2 normal) are on the Drive in `pilot-nest-2026-12-21/labeled/`, the model taught with them is `models/actions-2026-12-21d.json`
+  (unseen clips, `detect.py` reader: 6 of those 14 thefts at bar 0.68; all 219 clips: 64 of 124 thefts, 4 of 95 normal clips alert).
 - `tools/`: `replay.mjs` (replay a demo recording), `score.mjs` (alerts vs marks).
 
 ## Checks (run before saying a task is done)
