@@ -20,7 +20,12 @@ decisions live here and in PRs. Update this file in the PR that changes a decisi
   comes from the body zones. Suspicious moments are kept as short clips (`event-clips.js`). The page installs as
   an app (PWA: `manifest.webmanifest`, `sw.js` served at `/sw.js` by a rewrite in `landing/next.config.ts`).
 - `services/vision/`: Python service for an old laptop or mini PC next to the shop's DVR (most shops have no PC), reading RTSP from the DVR. RF-DETR Nano on OpenVINO (no torch at runtime),
-  ByteTrack, shelf `PolygonZone`, optional face watchlist (`faces.py`, `--watchlist`).
+  ByteTrack, the painted shelf zone, optional face watchlist (`faces.py`, `--watchlist`).
+  Shelf zone (2026-12-19): `pick_zone.py` is a brush, the owner paints over the shelves (a box took the aisle in too);
+  the file holds one outline per painted part and the zone is not drawn on the monitor picture. `shelf_change.py`:
+  a painted part with 80%+ of its pixels changed (read twice, nobody in front) is logged as `shelf_changed` and alerts.
+  `multi_cam.py` reads `threshold.txt` (points that count as theft, default 10; the shop is trying 13, where a reach
+  plus a hiding sign is no longer enough without the action model). The browser demo stays at 10.
   Cloud option (no box in the shop): the DVR registers to our server over ISUP 5.0 (gateway not written yet, needs
   Hikvision's TPP SDK) and drops event clips in `inbox/`; `clip_worker.py` runs `detect.py --clip-start` on each,
   deletes clips with nothing suspicious, keeps the rest `--keep-days` 30; `dashboard.py` is the owner's page.
@@ -39,13 +44,28 @@ decisions live here and in PRs. Update this file in the PR that changes a decisi
   «2. 2-р тавиур · Кока-Кола: дуусч байна (~20% үлдсэн)». Low must read twice (30 s apart), one message per shelf
   until it is restocked, dark frames skipped. `shelf_check.py` is the same maths as `landing/shelf/shelf-diff.js`;
   both check `landing/shelf/shelf-fixture.json` (rewrite: `SHELF_FIXTURE_WRITE=1 node --test landing/shelf/shelf-diff.test.js`).
-  Setup: `shelf_setup.py <camera>` serves `shelf_setup.html` on 127.0.0.1:8765: live view (~1 picture/s), draw round each shelf by hand
+  Setup: `shelf_setup.py <camera>` serves `shelf_setup.html` on 127.0.0.1:8765: live view (the DVR stream stays open while the page is watched, ~4 pictures/s), draw round each shelf by hand
   (`outline` points + its box `rect`; only pixels inside count, both sides), name it, pick how often to check (10 min .. 6 h, `every_min`), «Хадгалах» writes `shelves.json` + `reference.png`
   (the picture shown), «Одоо шалгах» runs the check once.
   Saved shelves stay hidden; a low one is painted red, on the page and in the Telegram photo.
   Setup.exe (`windows/setup.iss`, built by CI or `windows/build-installer.ps1`): embeddable Python 3.12 with
   `requirements-shelf.txt` wheels inside (no install, no pip), asks camera + Telegram, starts `windows/shelf-run.bat`
   at login, desktop «Тавиур тохируулах» = `windows/shelf-setup.bat`. shelf.py restarts itself when shelves are re-saved.
+- Missed thefts (2026-12-21): `recorder.py <rtsp>` keeps the last 30 min of a camera in `buffer/` (10 s files named by start time; a file is readable only once closed);
+  the bar under `camera_monitor.py`'s picture pauses and rewinds that buffer and saves a marked span with a label button;
+  `mark.py <file> <start_s> <end_s> <label>` cuts the theft into `labeled/` + `labels.csv`, a dataset for `train.py --data`;
+  `mark.py 13:28:41 13:28:44 <label>` takes the clock shown in the picture instead (`clock_ahead.txt`: seconds that clock runs ahead of the PC's).
+  `detect.py --conceal-dwell-ms` tunes the hide time per site (default 400; the school's side-view camera runs 900).
+  Per-site rule switches of `detect.py`, all off by default so `rules.py` stays in step with `rules.js`:
+  `--own-body-first` (an empty hand on the own pocket or chest is not at the painted zone behind it),
+  `--verify-shelf` (`shelf_proof.py`: a theft is reported only if the picture round the hand changed since before the person came, else `theft_dropped`),
+  `--repick` (a hand still at the shelf after a `put_back` can pick the next item), `--hide-grace` (one picture read as
+  "shelf" does not restart the hide time). `--boxes <dir>` logs the person boxes (`box_log.py`) so the monitor draws them on rewound pictures.
+  School pilot camera (2026-12-21, side view, desk at hip height): runs `--repick --hide-grace --verify-shelf --conceal-dwell-ms 900`
+  and not `--own-body-first`, which read a hand on the desk as "own pocket" so nothing was ever "picked" (8 staged thefts
+  missed with it, 5 of those 8 caught without it on replay; one normal clip then alerts). Its 16 marked clips (14 thefts,
+  2 normal) are on the Drive in `pilot-nest-2026-12-21/labeled/`, the model taught with them is `models/actions-2026-12-21d.json`
+  (unseen clips, `detect.py` reader: 6 of those 14 thefts at bar 0.68; all 219 clips: 64 of 124 thefts, 4 of 95 normal clips alert).
 - `tools/`: `replay.mjs` (replay a demo recording), `score.mjs` (alerts vs marks).
 
 ## Checks (run before saying a task is done)
@@ -53,7 +73,7 @@ decisions live here and in PRs. Update this file in the PR that changes a decisi
 ```bash
 node --test landing/demo/*.test.js landing/shelf/*.test.js tools/*.test.mjs
 (cd landing && npm run lint && npm run build)
-cd services/vision && .venv/bin/python -m unittest test_faces test_detect test_rules test_actions test_cloud test_action_model test_train test_updater test_shelf test_cloud_upload test_dvr_clips test_daily_hour
+cd services/vision && .venv/bin/python -m unittest test_faces test_detect test_rules test_actions test_cloud test_action_model test_train test_updater test_shelf test_clips test_live_capture test_mark test_box_log test_shelf_proof test_dvr_clips test_daily_hour
 ```
 
 On Windows the Python is `.venv/Scripts/python` (Git Bash) and `data/` is a plain folder unless you link it.
@@ -77,7 +97,10 @@ ln -s "$DRIVE" data
 - `data/labels.csv`: one row per labelled event, seconds from clip start:
   `file,start_s,end_s,label,note`. Labels: `pocket`, `chest`, `bag`, `normal`, `walkout`; `unsure` = not used.
   Only labelled rows are scored; mark the theft tightly (the seconds the item goes away), not the whole visit.
-- Never send footage, face crops or watchlist photos to outside services (Gemini, web tools).
+- Never send footage, face crops or watchlist photos to outside services (Gemini, web tools). The one exception is
+  the team's own private Supabase project: shelf pictures (`cloud_upload.py`) and theft-watch clips (`clips.py`:
+  8 s before to 8 s after an event, 10 pictures a second, a daily limit per camera). On only where the shop PC has
+  `supabase.txt`, and only after the owner's written consent. Faces are not blurred.
 
 ## Measure a clip
 

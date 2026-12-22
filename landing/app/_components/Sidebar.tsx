@@ -39,7 +39,7 @@ export default function Sidebar({ screens }: { screens: Screen[] }) {
     if (hidden) window.scrollTo({ top: 0, behavior: "smooth" });
   }, [hidden]);
 
-  // When hidden, clicking a link to another section (e.g. "Демо авах") brings the sidebar back
+  // When hidden, clicking a link to another section (e.g. "Бидэнтэй нэгдэх") brings the sidebar back
   useEffect(() => {
     const onClick = (e: MouseEvent) => {
       const link = (e.target as Element).closest('a[href^="#"]');

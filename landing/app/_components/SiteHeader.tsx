@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { Show, SignInButton, UserButton, useUser } from "@clerk/nextjs";
 
 const NAV = [
   { id: "problem", label: "Асуудал" },
@@ -17,6 +18,7 @@ export default function SiteHeader() {
   const topRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState<string | null>(null);
+  const { user } = useUser();
 
   // Expose the real header height to CSS (snap points depend on it)
   useEffect(() => {
@@ -54,9 +56,23 @@ export default function SiteHeader() {
       </div>
       <header className="header">
         <div className="wrap header-in">
-          <a href="#home" className="logo">
-            <span className="logo-dot"></span>Смарт<em>Кам</em>
-          </a>
+          <div className="header-left">
+            <a href="#home" className="logo">
+              <span className="logo-dot"></span>Смарт<em>Камер</em>
+            </a>
+            <Show when="signed-in">
+              <UserButton>
+                <UserButton.MenuItems>
+                  <UserButton.Link label="Миний дэлгүүр" labelIcon={<span aria-hidden="true">🏪</span>} href="/my-shop/" />
+                </UserButton.MenuItems>
+              </UserButton>
+            </Show>
+            <Show when="signed-out">
+              <SignInButton mode="modal">
+                <button className="signin-btn">Нэвтрэх</button>
+              </SignInButton>
+            </Show>
+          </div>
           <nav className={`top-nav${open ? " open" : ""}`}>
             {NAV.map(({ id, label }) => (
               <a
@@ -69,9 +85,16 @@ export default function SiteHeader() {
               </a>
             ))}
           </nav>
-          <a href="#contact" className="btn solid sm">
-            Демо авах <span aria-hidden="true">→</span>
-          </a>
+          {user ? (
+            // Signed in: the gold button shows who is signed in and opens «Миний дэлгүүр».
+            <a href="/my-shop/" className="btn solid sm account-btn">
+              {user.primaryEmailAddress?.emailAddress ?? user.firstName}
+            </a>
+          ) : (
+            <a href="#contact" className="btn solid sm">
+              Бидэнтэй нэгдэх <span aria-hidden="true">→</span>
+            </a>
+          )}
           <button
             className="menu-btn"
             aria-label="Цэс нээх"

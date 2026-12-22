@@ -5,23 +5,25 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-import supervision as sv
 
-from detect import between_frames, model_text, parse_zone
-from labels import annotators, person_label
+from detect import between_frames, model_text, one_ring, parse_zone
+from labels import draw_people, person_label
 from measure import suggest_rate
 from web_clip import convert
-from pick_zone import to_zone
+from pick_zone import outlines, to_zone
+from rules import in_polygon
+from shelf_change import CHECK_S, ShelfChange
 from detector import PERSON_COLUMN, MotionGate, detect_people
 
 
 class ParseZoneTest(unittest.TestCase):
     def test_scales_to_pixels(self):
         zone = parse_zone('[{"x":0,"y":0},{"x":1,"y":0},{"x":0.5,"y":0.5}]', 640, 480)
-        self.assertEqual(zone.tolist(), [[0, 0], [640, 0], [320, 240]])
+        self.assertEqual([r.tolist() for r in zone], [[[0, 0], [640, 0], [320, 240]]])
 
     def test_rejects_bad_zones(self):
-        for text in ('[{"x":0,"y":0},{"x":1,"y":1}]', '[{"x":2,"y":0},{"x":1,"y":0},{"x":0,"y":1}]', '{"x":0}'):
+        for text in ('[{"x":0,"y":0},{"x":1,"y":1}]', '[{"x":2,"y":0},{"x":1,"y":0},{"x":0,"y":1}]', '{"x":0}', '[]',
+                     '[[{"x":0,"y":0},{"x":1,"y":0},{"x":0,"y":1}],[{"x":0,"y":0}]]'):
             with self.assertRaises((ValueError, KeyError, TypeError)):
                 parse_zone(text, 640, 480)
 
@@ -37,7 +39,70 @@ class PickZoneTest(unittest.TestCase):
     def test_saved_zone_reads_back_as_the_same_pixels(self):
         corners = [(64, 48), (600, 50), (320, 430)]
         text = json.dumps(to_zone(corners, 640, 480))
-        self.assertEqual(parse_zone(text, 640, 480).tolist(), [list(c) for c in corners])
+        self.assertEqual(parse_zone(text, 640, 480)[0].tolist(), [list(c) for c in corners])
+
+    def test_box_dragged_past_the_edge_is_saved_inside_the_picture(self):
+        text = json.dumps(to_zone([(-30, 48), (700, 50), (320, 500)], 640, 480))
+        self.assertEqual(parse_zone(text, 640, 480)[0].tolist(), [[0, 48], [640, 50], [320, 480]])
+
+    def test_two_painted_shelves_keep_the_aisle_between_them_out(self):
+        mask = np.zeros((480, 640), np.uint8)
+        cv2.circle(mask, (150, 200), 60, 255, -1)  # two brush blobs with an aisle between
+        cv2.line(mask, (400, 100), (560, 380), 255, 50)
+        cv2.circle(mask, (30, 440), 20, 255, -1)
+        cv2.circle(mask, (600, 40), 6, 255, -1)  # a slip of the hand: too small to be a shelf
+        text = json.dumps([to_zone(ring, 640, 480) for ring in outlines(mask)])
+        rings = parse_zone(text, 640, 480)
+        self.assertEqual(len(rings), 3)
+        shelf = one_ring(rings, 640, 480)  # what rules.py asks about a hand
+        for x, y, inside in ((150, 200, True), (480, 240, True), (30, 440, True), (290, 220, False), (150, 400, False),
+                             (600, 100, False), (5, 5, False), (100, 330, False)):
+            self.assertEqual(in_polygon((x / 640, y / 480), shelf), inside, (x, y))
+        again = np.zeros_like(mask)
+        for ring in rings:
+            cv2.fillPoly(again, [ring], 255)
+        self.assertLess(np.count_nonzero(again != mask) / np.count_nonzero(mask), 0.04)  # the outline keeps the paint
+
+
+class ShelfChangeTest(unittest.TestCase):
+    RING = [{"x": 0.1, "y": 0.1}, {"x": 0.5, "y": 0.1}, {"x": 0.5, "y": 0.6}, {"x": 0.1, "y": 0.6}]
+
+    def setUp(self):
+        rng = np.random.default_rng(1)
+        self.full = np.repeat(np.repeat(rng.integers(0, 255, (60, 80, 1), np.uint8), 8, 0), 8, 1).repeat(3, 2)  # products
+        self.other = np.repeat(np.repeat(rng.integers(0, 255, (60, 80, 1), np.uint8), 8, 0), 8, 1).repeat(3, 2)
+        self.emptied = self.full.copy()  # only the painted part looks different
+        self.emptied[48:288, 64:320] = self.other[48:288, 64:320]
+        self.nobody = np.zeros((0, 4))
+
+    def test_reports_once_after_two_reads(self):
+        watch = ShelfChange([self.RING])
+        seen = [watch.step(f, i * CHECK_S, self.nobody) for i, f in enumerate([self.full, self.full, self.emptied, self.emptied, self.emptied])]
+        self.assertEqual([len(s) for s in seen], [0, 0, 0, 1, 0])
+        self.assertEqual(seen[3][0][0], 1)
+        self.assertGreaterEqual(seen[3][0][1], 0.8)
+
+    def test_whole_picture_changing_is_the_light_not_the_shelf(self):
+        watch = ShelfChange([self.RING])
+        frames = [self.full, self.other, self.other, self.other]  # night mode: everything looks different
+        self.assertEqual([watch.step(f, i * CHECK_S, self.nobody) for i, f in enumerate(frames)], [[]] * 4)
+
+    def test_brighter_light_and_a_small_change_are_not_reports(self):
+        watch = ShelfChange([self.RING])
+        some = self.full.copy()
+        some[48:200, 64:160] = self.other[48:200, 64:160]  # about a third of the part
+        brighter = cv2.add(self.full, 25)
+        frames = [self.full, some, some, brighter, brighter]
+        self.assertEqual([watch.step(f, i * CHECK_S, self.nobody) for i, f in enumerate(frames)], [[]] * 5)
+
+    def test_person_in_front_and_calls_between_checks_are_skipped(self):
+        watch = ShelfChange([self.RING])
+        person = np.array([[0.3, 0.2, 0.6, 0.9]])
+        watch.step(self.full, 0, self.nobody)
+        self.assertEqual([watch.step(self.emptied, t, person) for t in (2, 4, 6)], [[]] * 3)
+        self.assertEqual(watch.step(self.emptied, 8, self.nobody), [])
+        self.assertEqual(watch.step(self.emptied, 8.5, self.nobody), [])  # too soon: not a second read
+        self.assertEqual(len(watch.step(self.emptied, 10, self.nobody)), 1)
 
 
 class BetweenFramesTest(unittest.TestCase):
@@ -71,13 +136,9 @@ class PersonLabelTest(unittest.TestCase):
         self.assertEqual(person_label(3, True, 0.87, cyrillic=False), "#3 SUSPICIOUS AI 87%")
 
     def test_normal_is_drawn_green_and_suspicious_red(self):
-        boxes, labels, cyrillic = annotators()
-        people = sv.Detections(xyxy=np.array([[20, 60, 80, 150], [120, 60, 180, 150]], dtype=np.float32),
-                               tracker_id=np.array([1, 2]))
-        colours = np.array([0, 1])
-        view = boxes.annotate(np.zeros((160, 200, 3), dtype=np.uint8), people, custom_color_lookup=colours)
-        texts = [person_label(1, False, None, cyrillic), person_label(2, True, 0.9, cyrillic)]
-        view = labels.annotate(view, people, texts, custom_color_lookup=colours)
+        boxes = np.array([[20, 60, 80, 150], [120, 60, 180, 150]], dtype=np.float32)
+        texts = [person_label(1, False, None), person_label(2, True, 0.9)]  # the second label runs past the right edge
+        view = draw_people(np.zeros((160, 200, 3), dtype=np.uint8), boxes, np.array([0, 1]), texts)
         blue, green, red = (int(v) for v in view[100, 20])  # left edge of the first box (OpenCV keeps BGR)
         self.assertTrue(green > red and green > blue)
         blue, green, red = (int(v) for v in view[100, 120])
@@ -131,6 +192,59 @@ class MotionGateTest(unittest.TestCase):
         moving = still.copy()
         moving[100:250, 200:350] = 255
         self.assertTrue(gate.moved(moving))
+
+
+class RtmPoseMaths(unittest.TestCase):
+    def test_crop_keeps_model_shape(self):
+        from poses import RTM_PADDING, RTM_SIZE, rtm_crop
+
+        center, scale = rtm_crop(np.array([100, 50, 140, 250]))  # tall box: height decides
+        self.assertEqual(center.tolist(), [120, 150])
+        self.assertAlmostEqual(scale[1], 200 * RTM_PADDING)
+        self.assertAlmostEqual(scale[0] / scale[1], RTM_SIZE[0] / RTM_SIZE[1])
+        center, scale = rtm_crop(np.array([0, 0, 300, 100]))  # wide box: width decides
+        self.assertAlmostEqual(scale[0], 300 * RTM_PADDING)
+
+    def test_decode_maps_peak_back_to_frame(self):
+        from poses import RTM_SIMCC_SPLIT, RTM_SIZE, rtm_decode
+
+        simcc_x, simcc_y = np.zeros((17, int(RTM_SIZE[0] * RTM_SIMCC_SPLIT))), np.zeros((17, int(RTM_SIZE[1] * RTM_SIMCC_SPLIT)))
+        simcc_x[:, RTM_SIZE[0]] = 0.8  # bin RTM_SIZE[0] = the middle of the input in x
+        simcc_y[:, RTM_SIZE[1]] = 0.6
+        points = rtm_decode(simcc_x, simcc_y, np.array([500.0, 300.0]), np.array([120.0, 160.0]))
+        np.testing.assert_allclose(points[0], [500, 300, 0.7])
+
+    def test_coco_lands_in_mediapipe_slots(self):
+        from poses import coco_to_pose
+        from rules import L_INDEX, L_WRIST, R_HIP
+
+        points = np.zeros((17, 3))
+        points[9] = [64, 48, 0.3]  # COCO left wrist at RTMPose's bar
+        points[12] = [32, 96, 0.9]  # COCO right hip
+        pose = coco_to_pose(points, 128, 96)
+        self.assertEqual(len(pose), 33)
+        self.assertEqual(pose[L_WRIST], (0.5, 0.5, 0.5))
+        self.assertEqual(pose[R_HIP], (0.25, 1.0, 1.0))
+        self.assertEqual(pose[L_INDEX][2], 0.0)  # COCO has no index knuckle: rules.py falls back to the wrist
+
+
+class DefaultActionsTest(unittest.TestCase):
+    def test_picks_the_first_model_taught_on_the_pose_reader(self):
+        import detect
+
+        with tempfile.TemporaryDirectory() as folder:
+            boxes, rtm, broken = Path(folder, "boxes.json"), Path(folder, "rtm.json"), Path(folder, "broken.json")
+            boxes.write_text(json.dumps({"alert": {"minProbFor": {"frame": 0.6, "boxes": 0.8}}}))
+            rtm.write_text(json.dumps({"alert": {"minProbFor": {"rtm": 0.7}}}))
+            broken.write_text("{")
+            saved = detect.ACTION_MODELS
+            detect.ACTION_MODELS = (Path(folder, "missing.json"), broken, boxes, rtm)
+            try:
+                self.assertEqual(detect.default_actions("rtm"), rtm)
+                self.assertEqual(detect.default_actions("boxes"), boxes)
+                self.assertIsNone(detect.default_actions("frame-only-elsewhere"))
+            finally:
+                detect.ACTION_MODELS = saved
 
 
 if __name__ == "__main__":

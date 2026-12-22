@@ -21,7 +21,7 @@ const SCREENS: Screen[] = [
   { id: "privacy", label: "Нууцлал" },
   { id: "pricing", label: "Үнэ" },
   { id: "faq", label: "Асуулт" },
-  { id: "contact", label: "Демо" },
+  { id: "contact", label: "Нэгдэх" },
 ];
 
 const PROBLEMS = [
@@ -72,7 +72,7 @@ const PLANS = [
 ];
 
 const FAQ = [
-  ["Суурилуулахад хэр хугацаа орох вэ?", "Дэлгүүрийн хэмжээнээс хамаарна. Демо дээр тодорхой хугацааг хэлнэ."],
+  ["Суурилуулахад хэр хугацаа орох вэ?", "Дэлгүүрийн хэмжээнээс хамаарна. Холбогдохдоо тодорхой хугацааг хэлнэ."],
   ["Интернет тасарвал яах вэ?", "Холболт сэргээгдэхэд мэдэгдэл дамжина. Нарийн тохиргоог демо дээр тайлбарлана."],
   ["Одоо байгаа камертай нийцэх үү?", "Камерын төрлөөс хамаарна. Загвараа хэлбэл шалгаж хариулна."],
   ["Систем алдаж болох уу?", "Болно. Тиймээс систем зөвхөн дохио өгч, шийдвэрийг үргэлж ажилтан гаргадаг."],
@@ -102,7 +102,7 @@ function Kicker({ children, dark = false }: { children: React.ReactNode; dark?: 
 function Logo() {
   return (
     <a href="#home" className="logo">
-      <span className="logo-dot"></span>Смарт<em>Кам</em>
+      <span className="logo-dot"></span>Смарт<em>Камер</em>
     </a>
   );
 }
@@ -130,7 +130,7 @@ export default function Home() {
               камер таньж, ажилтан болон эзэнд шууд мэдэгдэнэ.
             </p>
             <div className="cta">
-              <a href="#contact" className="btn solid big">Демо захиалах</a>
+              <a href="#contact" className="btn solid big">Бидэнтэй нэгдэх</a>
               <a href="#how" className="btn line big">Яаж ажилладаг →</a>
             </div>
           </div>
@@ -154,7 +154,7 @@ export default function Home() {
         <section id="problem" className="section screen">
           <div className="wrap split">
             <div className="reveal">
-              <Kicker>Яагаад СмартКам</Kicker>
+              <Kicker>Яагаад Смарт Камер</Kicker>
               <h2 className="h-lg">
                 Энгийн камер бичдэг. <em className="mute">Харж чаддаггүй.</em>
               </h2>
@@ -170,7 +170,7 @@ export default function Home() {
                   </div>
                 ))}
                 <div className="row own">
-                  <span>СмартКам</span>
+                  <span>Смарт Камер</span>
                   <small>секундын дотор мэдэгдэнэ</small>
                 </div>
               </div>
@@ -380,7 +380,7 @@ export default function Home() {
                 Дэлгүүрээ <em>харж</em> эхэл.
               </h2>
               <p className="body">
-                Мэдээллээ үлдээвэл бид тантай холбогдож, таны дэлгүүрт тохирох шийдлийг демо дээр үзүүлнэ.
+                Бүртгүүлээд дэлгүүрийнхээ мэдээллийг үлдээвэл бид тантай холбогдож, очиж суурилуулна.
               </p>
             </div>
             <ContactForm />
@@ -395,7 +395,7 @@ export default function Home() {
             <p>
               Дэлгүүрийн ухаалаг камер — <em>харж, мэдэж, мэдэгдэнэ.</em>
             </p>
-            <a href="#contact" className="btn solid">Демо авах →</a>
+            <a href="#contact" className="btn solid">Бидэнтэй нэгдэх →</a>
           </div>
         </div>
         <footer className="footer">
@@ -412,9 +412,10 @@ export default function Home() {
             </div>
             <div>
               <h4>Холбоо барих</h4>
-              <p>+976 0000 0000</p>
-              <p>info@example.mn</p>
-              <p>Улаанбаатар хот</p>
+              <a href="tel:+97677010099">+976 7701 0099</a>
+              <a href="mailto:info@smartaicctv.mn">info@smartaicctv.mn</a>
+              <a href="https://smartcctv.online">smartcctv.online</a>
+              <p>Чингисийн өргөн чөлөө 17, Гурван Гол оффис, 3 давхар, Улаанбаатар 14240</p>
             </div>
             <div>
               <h4>Хууль эрх зүй</h4>
@@ -424,7 +425,7 @@ export default function Home() {
             </div>
           </div>
           <div className="wrap copyright">
-            © {new Date().getFullYear()} СмартКам. Бүх эрх хуулиар хамгаалагдсан.
+            © {new Date().getFullYear()} Смарт Камер. Бүх эрх хуулиар хамгаалагдсан.
           </div>
         </footer>
       </div>

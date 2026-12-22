@@ -78,6 +78,43 @@ shop-name-in-latin       (optional, folder name; default: the PC's name)
 Check it: `python\python.exe cloud_upload.py` → `upload OK`. shelf.py reads the file at every check, so no restart
 is needed. No internet: pairs wait in `upload_queue\` (newest 300 kept) and go with a later check.
 
+## Theft-watch clips (video)
+
+`detect.py` on a live camera also records a short clip around what it saw (`services/vision/clips.py`):
+`theft-clips/<shop>/ch<N>/<YYYY-MM-DD>/<HHMMSS>-<kind>.mp4` + `.json` (what was seen, at which second of the clip).
+
+| kind | When | At most a day, per camera |
+|---|---|---|
+| `theft` | score 10 or more | 10 |
+| `suspicious` | a hiding movement under 10 points | 5 |
+| `normal` | an item was taken, nothing followed; 2 h apart | 2 |
+
+The kind is the program's guess. Before training a person watches the clip and writes the real label and seconds in
+`labels.csv`: a missed theft can sit in a `normal` clip.
+
+1. SQL Editor → New query → Run (once; safe to run again):
+
+```sql
+-- Private bucket: MP4 and JSON only, 20 MB a file.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('theft-clips', 'theft-clips', false, 20971520, array['video/mp4', 'application/json'])
+on conflict (id) do nothing;
+
+-- Shop PCs may only ADD files: no list, read, overwrite or delete.
+drop policy if exists "shop PCs add theft clips" on storage.objects;
+create policy "shop PCs add theft clips"
+on storage.objects for insert to anon
+with check (bucket_id = 'theft-clips');
+```
+
+2. Shop PC: put `supabase.txt` (same lines as above) next to the `detect.py` that runs the theft watch. Without it
+   nothing is recorded. It is read when `detect.py` starts, so restart the theft watch.
+3. Clips wait in `clips/ch<N>/` while there is no internet (500 MB a camera, the oldest go first). Upload problems are
+   in `logs/detect-ch<N>.log`, lines starting with `clips:`.
+
+A clip is ~2 MB. Nine cameras at the daily limits send ~300 MB a day, so the free 1 GB can fill in 3-4 days: download
+and delete often, or move to Pro. The limits are `DAY_MAX` in `clips.py`.
+
 ## Size
 
 A 800×448 DVR substream picture is ~60 KB: 144 checks a day ≈ 9 MB a day ≈ 270 MB a month per camera.

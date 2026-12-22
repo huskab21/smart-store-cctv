@@ -84,6 +84,7 @@ class LiveCapture:
         self.cap = cap
         self.fps = cap.get(cv2.CAP_PROP_FPS) or 25
         self.start = time.monotonic()
+        self.on_frame = None  # called with (frame, clock()) for every frame, also those read() skips (clips.py)
         self.cond = threading.Condition()
         self.frame, self.seq, self.taken, self.alive = None, 0, 0, cap.isOpened()
         self.thread = threading.Thread(target=self._run, daemon=True)
@@ -98,6 +99,8 @@ class LiveCapture:
                 else:
                     self.frame, self.seq = frame, self.seq + 1
                 self.cond.notify_all()
+            if ok and self.on_frame:
+                self.on_frame(frame, self.clock())
 
     def isOpened(self) -> bool:  # noqa: N802 - same name as cv2.VideoCapture
         return self.alive
@@ -127,10 +130,15 @@ class LiveCapture:
         self.cap.release()
 
 
+def is_live(source: str) -> bool:
+    """A network stream (the DVR), not a file, webcam or screen."""
+    return source.lower().startswith(("rtsp://", "rtsps://", "http://", "https://"))
+
+
 def open_source(source: str, fisheye: bool = False):
     if source.lower().startswith("screen"):
         cap = ScreenCapture(source)
-    elif source.lower().startswith(("rtsp://", "rtsps://", "http://", "https://")):
+    elif is_live(source):
         cap = LiveCapture(cv2.VideoCapture(source))  # live: never fall behind the shop
     else:
         cap = cv2.VideoCapture(int(source) if source.isdigit() else source)  # a bare number is a camera index

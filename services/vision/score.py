@@ -51,7 +51,8 @@ def signal_from_event(event: str) -> str | None:
     return None
 
 
-def step_score(state: ScoreState, signals: list[str], now_ms: float) -> tuple[ScoreState, int, dict | None]:
+def step_score(state: ScoreState, signals: list[str], now_ms: float,
+               threshold: int = ALERT_THRESHOLD) -> tuple[ScoreState, int, dict | None]:
     """(new state, window score, alert) where alert is {"score", "signals"} once the score reaches the threshold."""
     entries = [e for e in state.entries if now_ms - e[2] <= SCORE_WINDOW_MS]
     last = dict(state.last_by_signal)
@@ -63,7 +64,7 @@ def step_score(state: ScoreState, signals: list[str], now_ms: float) -> tuple[Sc
     score = sum(e[1] for e in entries)
     cooldown = state.alert_cooldown_until
     alert = None
-    if score >= ALERT_THRESHOLD and now_ms >= cooldown:
+    if score >= threshold and now_ms >= cooldown:
         alert = {"score": score, "signals": list(dict.fromkeys(e[0] for e in entries))}
         cooldown = now_ms + ALERT_COOLDOWN_MS
     return ScoreState(entries, last, cooldown), score, alert

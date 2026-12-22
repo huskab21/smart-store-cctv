@@ -1,4 +1,4 @@
-"""RF-DETR Nano person detector on OpenVINO (no torch at runtime) and a cheap motion gate."""
+"""RF-DETR Nano person detector on OpenVINO (no torch at runtime) or a DirectX 12 GPU, and a cheap motion gate."""
 
 from pathlib import Path
 
@@ -13,7 +13,23 @@ MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
 STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
 
 
-def load_detector(model_path: Path, device: str, threads: int) -> ov.CompiledModel:
+def load_detector(model_path: Path, device: str, threads: int):
+    if device.upper().startswith("DML"):
+        # "DML" or "DML:1": a DirectX 12 graphics card (number = which one) through ONNX Runtime, for a PC that has
+        # one: an RTX 4070 took 31 ms a frame where one CPU thread took 312. Reads the .onnx next to the .xml
+        # (export_model.py); pip install onnxruntime-directml. Same people as OpenVINO on 9 of 9 shop frames.
+        import onnxruntime as ort
+
+        options = ort.SessionOptions()
+        options.enable_mem_pattern = False  # DirectML needs both of these
+        options.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
+        card = int(device.partition(":")[2] or 0)
+        session = ort.InferenceSession(str(model_path.with_suffix(".onnx")), options,
+                                       providers=[("DmlExecutionProvider", {"device_id": card})])
+        if session.get_providers()[0] != "DmlExecutionProvider":
+            raise RuntimeError(f"no DirectX 12 graphics card {card} for --device {device}")
+        name = session.get_inputs()[0].name
+        return lambda image: session.run(None, {name: np.ascontiguousarray(image)})  # boxes, logits like OpenVINO
     # f32 on purpose: the f16 default (Apple CPU, Intel iGPU) found 6 of 18 people in our test frame.
     config = {"INFERENCE_PRECISION_HINT": "f32"}
     if device == "CPU":
@@ -21,7 +37,7 @@ def load_detector(model_path: Path, device: str, threads: int) -> ov.CompiledMod
     return ov.Core().compile_model(str(model_path), device, config)
 
 
-def detect_people(model: ov.CompiledModel, frame: np.ndarray, conf: float) -> sv.Detections:
+def detect_people(model, frame: np.ndarray, conf: float) -> sv.Detections:
     height, width = frame.shape[:2]
     image = cv2.resize(frame, (INPUT_SIZE, INPUT_SIZE), interpolation=cv2.INTER_LINEAR)
     image = (image[:, :, ::-1].astype(np.float32) / 255 - MEAN) / STD  # BGR -> normalised RGB

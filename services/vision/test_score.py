@@ -49,6 +49,12 @@ class Score(unittest.TestCase):
         self.assertEqual(score, 13)
         self.assertTrue(alert)
 
+    def test_shop_can_raise_the_threshold(self):
+        s, _, alert = step_score(ScoreState(), ["shelf_reach", "shelf_to_conceal"], 0, 13)
+        self.assertIsNone(alert)  # 10 points: theft by default, not at 13
+        _, score, alert = step_score(s, ["model_conceal"], 500, 13)
+        self.assertEqual((score, alert["score"]), (17, 17))
+
     def test_events_map_to_signals(self):
         self.assertEqual(signal_from_event("picked"), "shelf_reach")
         self.assertEqual(signal_from_event("suspicious:pocket"), "shelf_to_conceal")

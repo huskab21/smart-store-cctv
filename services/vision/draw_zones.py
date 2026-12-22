@@ -1,4 +1,4 @@
-"""Draws the shelf zone of each camera in cameras.txt, one window after another (pick_zone.py).
+"""Opens the brush for the shelf zone of each camera in cameras.txt, one window after another (pick_zone.py).
 
     python draw_zones.py          # only cameras with no zone yet
     python draw_zones.py --all    # every camera again
@@ -27,7 +27,7 @@ def main() -> int:
     if not channels:
         print("every camera has a zone (use --all or name cameras to redraw)")
     for ch in channels:
-        print(f"camera {ch}: drag a box (or click corners) round the shelves, Enter = save, Esc = skip", flush=True)
+        print(f"camera {ch}: paint over the shelves (left = paint, right = erase), Enter = save, Esc = skip", flush=True)
         out = ZONES / f"ch{ch}.json"
         tmp = out.with_suffix(".new")
         done = subprocess.run([sys.executable, str(APP / "pick_zone.py"), channel_url(base, ch), str(tmp)], cwd=APP)

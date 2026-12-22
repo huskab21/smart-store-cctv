@@ -54,6 +54,7 @@ services/vision/camera.txt
 services/vision/zone.json
 services/vision/telegram.txt
 services/vision/rate.txt
+services/vision/device.txt
 services/vision/shelves.json
 services/vision/logs/
 services/vision/build/
@@ -63,6 +64,8 @@ services/vision/dist/
 services/vision/supabase.txt
 services/vision/cameras.txt
 services/vision/pose_rate.txt
+services/vision/threshold.txt
+services/vision/main.txt
 services/vision/alerts_off.txt
 services/vision/zones/
 services/vision/zone-*.json
@@ -70,4 +73,5 @@ services/vision/live/
 services/vision/upload_queue/
 services/vision/hour_queue/
 services/vision/daily_hour_done.txt
+services/vision/clips/
 services/vision/backup/

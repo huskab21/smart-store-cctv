@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { Inter, Inter_Tight, Instrument_Serif, JetBrains_Mono } from "next/font/google";
+import { ClerkProvider } from "@clerk/nextjs";
+import MetaPixel from "./_components/MetaPixel";
 import "./globals.css";
 
 const inter = Inter({
@@ -29,10 +31,13 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "СмартКам | Дэлгүүрийн ухаалаг камер",
+  title: "Смарт Камер | Дэлгүүрийн ухаалаг камер",
   description:
     "Дэлгүүрийн AI камер: сэжигтэй үйлдэл, өмнө тэмдэглэсэн хүн, тавиур дээрх барааны үлдэгдлийг шууд мэдэгдэнэ.",
 };
+
+// Only the user menu's own items; the rest of Clerk's UI stays in English.
+const CLERK_TEXT = { userButton: { action__manageAccount: "Бүртгэл", action__signOut: "Гарах" } };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
@@ -40,7 +45,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       lang="mn"
       className={`${inter.variable} ${interTight.variable} ${instrumentSerif.variable} ${jetbrainsMono.variable}`}
     >
-      <body>{children}</body>
+      <body>
+        <ClerkProvider localization={CLERK_TEXT}>{children}</ClerkProvider>
+        <MetaPixel />
+      </body>
     </html>
   );
 }
