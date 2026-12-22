@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Show, SignInButton, SignOutButton, useUser } from "@clerk/nextjs";
+import { SignInButton, SignOutButton, useUser } from "@clerk/nextjs";
 
 const NAV = [
   { id: "problem", label: "Асуудал" },
@@ -58,11 +58,6 @@ export default function SiteHeader() {
             <a href="#home" className="logo">
               <span className="logo-dot"></span>Смарт<em>Камер</em>
             </a>
-            <Show when="signed-out">
-              <SignInButton mode="modal">
-                <button className="signin-btn">Нэвтрэх</button>
-              </SignInButton>
-            </Show>
           </div>
           <nav className={`top-nav${open ? " open" : ""}`}>
             {NAV.map(({ id, label }) => (
@@ -87,9 +82,12 @@ export default function SiteHeader() {
               </SignOutButton>
             </div>
           ) : (
-            <a href="#contact" className="btn solid sm">
-              Бидэнтэй нэгдэх <span aria-hidden="true">→</span>
-            </a>
+            // Signed out: the gold button is the sign-in (no separate «Нэвтрэх» link).
+            <SignInButton mode="modal">
+              <button className="btn solid sm">
+                Бидэнтэй нэгдэх <span aria-hidden="true">→</span>
+              </button>
+            </SignInButton>
           )}
           <button
             className="menu-btn"
