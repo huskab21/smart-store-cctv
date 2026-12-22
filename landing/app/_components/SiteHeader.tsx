@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Show, SignInButton, UserButton, useUser } from "@clerk/nextjs";
+import { Show, SignInButton, SignOutButton, useUser } from "@clerk/nextjs";
 
 const NAV = [
   { id: "problem", label: "Асуудал" },
@@ -52,7 +52,7 @@ export default function SiteHeader() {
   return (
     <div className="site-top" ref={topRef}>
       <div className="topbar">
-        Хүнсний дэлгүүрт зориулсан <b>AI камер</b> · Туршилтын хувилбар
+        Хүнсний дэлгүүрт зориулсан <b>AI камер</b>
       </div>
       <header className="header">
         <div className="wrap header-in">
@@ -60,13 +60,6 @@ export default function SiteHeader() {
             <a href="#home" className="logo">
               <span className="logo-dot"></span>Смарт<em>Камер</em>
             </a>
-            <Show when="signed-in">
-              <UserButton>
-                <UserButton.MenuItems>
-                  <UserButton.Link label="Миний дэлгүүр" labelIcon={<span aria-hidden="true">🏪</span>} href="/my-shop/" />
-                </UserButton.MenuItems>
-              </UserButton>
-            </Show>
             <Show when="signed-out">
               <SignInButton mode="modal">
                 <button className="signin-btn">Нэвтрэх</button>
@@ -87,9 +80,14 @@ export default function SiteHeader() {
           </nav>
           {user ? (
             // Signed in: the gold button shows who is signed in and opens «Миний дэлгүүр».
-            <a href="/my-shop/" className="btn solid sm account-btn">
-              {user.primaryEmailAddress?.emailAddress ?? user.firstName}
-            </a>
+            <div className="header-right">
+              <a href="/my-shop/" className="btn solid sm account-btn">
+                {user.primaryEmailAddress?.emailAddress ?? user.firstName}
+              </a>
+              <SignOutButton>
+                <button className="btn line sm signout-btn">Гарах</button>
+              </SignOutButton>
+            </div>
           ) : (
             <a href="#contact" className="btn solid sm">
               Бидэнтэй нэгдэх <span aria-hidden="true">→</span>
