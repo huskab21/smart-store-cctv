@@ -55,3 +55,23 @@ def draw_people(view: np.ndarray, boxes: np.ndarray, colours, texts: list[str]) 
         part = patch[:view.shape[0] - y, :view.shape[1] - x]
         view[y:y + part.shape[0], x:x + part.shape[1]] = part
     return view
+
+
+# MediaPipe slots both pose models fill: shoulders, arms, hips, legs; wrists (15, 16) are drawn red.
+LIMBS = ((11, 12), (11, 13), (13, 15), (12, 14), (14, 16), (11, 23), (12, 24), (23, 24), (23, 25), (25, 27), (24, 26), (26, 28))
+SEEN = 0.5  # the visibility rules.py counts as "there"
+
+
+def draw_points(view: np.ndarray, poses: list) -> np.ndarray:
+    """detect.py --points: each person's pose (33 x, y, visibility in 0..1 of the frame, or None) onto view (BGR)."""
+    height, width = view.shape[:2]
+    for pose in poses:
+        if pose is None:
+            continue
+        at = {i: (int(x * width), int(y * height)) for i, (x, y, v) in enumerate(pose) if v >= SEEN}
+        for a, b in LIMBS:
+            if a in at and b in at:
+                cv2.line(view, at[a], at[b], (235, 180, 40), 2)
+        for i, point in at.items():
+            cv2.circle(view, point, 5 if i in (15, 16) else 3, (38, 38, 220) if i in (15, 16) else (235, 180, 40), -1)
+    return view
