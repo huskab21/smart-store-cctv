@@ -50,11 +50,11 @@ def send_telegram(token: str, chat_id: str, text: str, jpg: bytes = b"") -> None
         print(f"Telegram: could not send the alert ({type(err).__name__})", file=sys.stderr)
 
 
-def notify(text: str, jpg: bytes = b"") -> None:
+def notify(text: str, jpg: bytes = b"", popup: bool = True) -> None:
     """jpg: a picture to send with the text (Telegram only; the popup shows the text)."""
     token, chat_id = os.environ.get("TELEGRAM_BOT_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID")
     if token and chat_id:
         # Not a daemon thread: a short cloud clip run must not exit before the message is sent.
         threading.Thread(target=send_telegram, args=(token, chat_id, text, jpg)).start()
-    if has_screen() and importlib.util.find_spec("tkinter"):  # the installer's Python has no tkinter: Telegram only
+    if popup and has_screen() and importlib.util.find_spec("tkinter"):  # the installer's Python has no tkinter: Telegram only
         subprocess.Popen([sys.executable, "-c", POPUP, text])

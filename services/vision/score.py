@@ -18,7 +18,7 @@ POINTS = {
     "shelf_to_conceal": 7,
     "shelf_loiter": 3,
     "head_turn": 3,
-    "crouch": 3,
+    "crouch": 2,  # owner, 2026-12-22
     "exit_no_checkout": 7,
     "model_conceal": 7,  # the action model beside a drawn shelf: needs a reach or another sign to reach 10
     "model_alone": 10,  # no shelf drawn: the model alone is theft

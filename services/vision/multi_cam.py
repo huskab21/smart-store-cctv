@@ -34,6 +34,8 @@ SCAN_S = 30
 
 def channel_url(base: str, channel: int) -> str:
     if not re.search(r"channel=\d+", base):
+        if channel == 1:
+            return base  # one camera with its own address (UniFi, webcam): it is channel 1
         raise ValueError("camera.txt has no channel=N to replace (Dahua: .../cam/realmonitor?channel=1&subtype=1)")
     return re.sub(r"channel=\d+", f"channel={channel}", base)
 
@@ -55,12 +57,12 @@ def alerts_off() -> bool:
 
 
 def command(base: str, channel: int, rate: float, pose_rate: float = 10, quiet: bool = False, device: str = "CPU",
-            threshold: int = ALERT_THRESHOLD, main: bool = False) -> list[str]:
+            threshold: int = ALERT_THRESHOLD, main: bool = False, threads: int = 1) -> list[str]:
     # pose_rate: the action model learnt from 10 poses a second; fewer and a quick hiding move falls between them.
     # Poses are read only for people at a shelf, in their last box, so they cost far less than the detector.
     url = channel_url(base, channel)
     return [sys.executable, str(APP / "detect.py"), url.replace("subtype=1", "subtype=0") if main else url, "--zone", str(ZONES / f"ch{channel}.json"),
-            "--rate", str(rate), "--threads", "1", "--device", device, "--pose-rate", str(pose_rate), "--camera", str(channel),
+            "--rate", str(rate), "--threads", str(threads), "--device", device, "--pose-rate", str(pose_rate), "--camera", str(channel),
             "--live", str(LIVE / f"ch{channel}.raw"), "--threshold", str(threshold)] + (["--no-alerts"] if quiet else [])
 
 
@@ -77,6 +79,9 @@ def main() -> int:
         pose_rate = read_rate(APP / "pose_rate.txt", 10)
         threshold = round(read_rate(APP / "threshold.txt", ALERT_THRESHOLD))
         main = read_channels(APP / "main.txt")
+        # threads.txt: model threads per camera. One thread takes 325 ms a frame (Ryzen 9 7940HS, 2026-12-22): the boxes
+        # trail the people at any rate.txt above 2. Four take 113 ms; only for a PC with cores to spare.
+        threads = round(read_rate(APP / "threads.txt", 1))
         device = (APP / "device.txt").read_text(encoding="utf-8").strip() if (APP / "device.txt").exists() else "CPU"
         for ch in channels:
             zone = ZONES / f"ch{ch}.json"
@@ -95,7 +100,7 @@ def main() -> int:
             log = open(LOGS / f"detect-ch{ch}.log", "a", encoding="utf-8")
             log.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} start camera {ch}\n")
             log.flush()
-            p = subprocess.Popen(command(base, ch, rate, pose_rate, alerts_off(), device, threshold, ch in main), cwd=APP, stdout=log, stderr=log,
+            p = subprocess.Popen(command(base, ch, rate, pose_rate, alerts_off(), device, threshold, ch in main, threads), cwd=APP, stdout=log, stderr=log,
                                  creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             running[ch] = (p, (zone.stat().st_mtime, threshold, ch in main), log)
             stopped_at.pop(ch, None)

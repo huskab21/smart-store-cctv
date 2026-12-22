@@ -1,4 +1,5 @@
 import unittest
+from pathlib import Path
 
 import numpy as np
 
@@ -58,6 +59,8 @@ class MatchTest(unittest.TestCase):
         self.watch.names = ["bat", "dorj"]
         self.watch.vectors = np.array([[1, 0], [0, 1]], dtype=np.float32)
         self.watch.threshold = 0.6
+        self.watch.folder = Path(__file__).parent  # match() looks whether the folder changed
+        self.watch.seen = self.watch.folder.stat().st_mtime
         self.person = np.random.default_rng(0).integers(0, 255, (100, 100, 3), dtype=np.uint8)
 
     def test_close_face_matches_its_name(self):

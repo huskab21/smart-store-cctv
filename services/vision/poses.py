@@ -8,7 +8,10 @@ import mediapipe as mp
 import numpy as np
 from mediapipe.tasks.python import BaseOptions, vision
 
-POSE_MODEL = Path(__file__).parent / "models" / "pose_landmarker_lite.task"
+import os
+
+# POSE_MODEL=<path to pose_landmarker_full.task / _heavy.task> tries a more exact (slower) model; same 33 points.
+POSE_MODEL = Path(os.environ.get("POSE_MODEL") or Path(__file__).parent / "models" / "pose_landmarker_lite.task")
 POSE_URL = ("https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/"
             "pose_landmarker_lite.task")
 MARGIN = 0.15  # widen the box: arms reaching out of the detector box still need to be in the crop

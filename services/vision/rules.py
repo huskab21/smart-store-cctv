@@ -39,6 +39,9 @@ class Rules:
     # Python only, off like rules.js: one picture where the hiding hand reads as "shelf" (the painted zone behind the
     # body) is a blip like a lost hand, not the end of the hiding move (detect.py --hide-grace).
     hide_grace: bool = False
+    # Python only, off like rules.js: > 0 = the dwell for "picked" alone (detect.py --quick). "put_back" keeps
+    # shelf_dwell_ms: a holding hand crosses the painted zone on its way to the pocket.
+    quick_pick_ms: float = 0
 
 
 @dataclass(frozen=True)
@@ -147,7 +150,7 @@ def step_hand(prev: Hand, zone: str, now: float, cfg: Rules) -> tuple[Hand, str 
     if s.phase == "idle":
         if s.fired or now < s.cooldown_until:
             return s, None
-        if zone == "shelf" and dwell >= cfg.shelf_dwell_ms:
+        if zone == "shelf" and dwell >= (cfg.quick_pick_ms or cfg.shelf_dwell_ms):
             return replace(s, fired=True, phase="holding", holding_since=now, left_shelf=False), "picked"
         if zone == "pocket" and dwell >= cfg.pocket_dwell_ms:
             return replace(s, fired=True), "hand_in_pocket"

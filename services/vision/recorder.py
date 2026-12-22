@@ -1,4 +1,4 @@
-"""Rolling buffer of a camera: 10 s mp4 segments in buffer/, only the last ROLL_MIN minutes kept (older auto-deleted).
+﻿"""Rolling buffer of a camera: 10 s mp4 segments in buffer/, only the last ROLL_MIN minutes kept (older auto-deleted).
 
     python recorder.py <rtsp-url>
 
@@ -22,7 +22,7 @@ import cv2
 
 URL = sys.argv[1]
 SEG_S = 10  # a file can be read only once it is closed: the monitor's rewind reaches to the last closed one
-ROLL_MIN = 30
+ROLL_MIN = 120  # 2 h (~1.2 GB): the owner often reports a wrong alert more than 30 min later (2026-12-22)
 BUFFER = Path(__file__).resolve().parent / "buffer"
 BUFFER.mkdir(exist_ok=True)
 

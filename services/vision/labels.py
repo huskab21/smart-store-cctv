@@ -51,7 +51,7 @@ def draw_people(view: np.ndarray, boxes: np.ndarray, colours, texts: list[str]) 
     for (x1, y1, x2, y2), colour, text in zip(boxes.astype(int).tolist(), colours, texts):
         cv2.rectangle(view, (x1, y1), (x2, y2), COLOURS[int(colour)][::-1], 2)
         patch = tag(text, int(colour))
-        x, y = max(0, min(x1, view.shape[1] - patch.shape[1])), max(0, y1 - patch.shape[0])
+        x, y = max(0, min(x1, view.shape[1] - patch.shape[1])), max(0, min(y1, view.shape[0]) - patch.shape[0])  # a led box can sit below the picture
         part = patch[:view.shape[0] - y, :view.shape[1] - x]
         view[y:y + part.shape[0], x:x + part.shape[1]] = part
     return view

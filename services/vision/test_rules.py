@@ -55,6 +55,14 @@ class StateMachineTest(unittest.TestCase):
         back = [("shelf", 400), ("none", 500), ("shelf", 400), ("none", 300), ("pocket", 800)]  # put back, then leave
         self.assertEqual(run(back, Rules(repick=True)), ["picked", "put_back", "hand_in_pocket"])
 
+    def test_quick_pick_a_short_reach_is_a_pick_but_put_back_keeps_its_dwell(self):
+        # School camera, 2026-12-22 17:34, 17:35: live runs at ~3.6 pictures/s, a grab seen on two of them is < 300 ms.
+        grab = [("shelf", 250), ("chest", 500)]
+        self.assertEqual(run(grab), [])  # the default, as rules.js
+        self.assertEqual(run(grab, Rules(quick_pick_ms=180)), ["picked", "suspicious:chest"])
+        cross = [("shelf", 250), ("none", 200), ("shelf", 200), ("chest", 500)]  # the holding hand crosses the zone
+        self.assertEqual(run(cross, Rules(quick_pick_ms=180)), ["picked", "suspicious:chest"])
+
     def test_hide_grace_one_shelf_picture_does_not_restart_the_hiding_dwell(self):
         # Same visit: the hand lay on the chest for 2 s but one picture in the middle read "shelf" (the desk behind
         # him), so the 900 ms dwell of that camera never filled.

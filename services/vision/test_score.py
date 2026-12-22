@@ -29,9 +29,9 @@ class Score(unittest.TestCase):
         s, score, _ = step_score(ScoreState(), ["crouch"], 0)
         for t in range(100, 5000, 100):
             s, score, _ = step_score(s, ["crouch"], t)
-        self.assertEqual(score, 3)
+        self.assertEqual(score, 2)
         s, score, _ = step_score(s, ["crouch"], 10_000)
-        self.assertEqual(score, 6)
+        self.assertEqual(score, 4)
 
     def test_conceal_alone_and_model_alone_beside_shelf_are_not_theft(self):
         self.assertIsNone(step_score(ScoreState(), ["shelf_to_conceal"], 0)[2])
@@ -46,7 +46,7 @@ class Score(unittest.TestCase):
         s, _, alert = step_score(ScoreState(), ["shelf_reach", "shelf_to_conceal"], 0)
         self.assertTrue(alert)
         _, score, alert = step_score(s, ["crouch"], 20_000)
-        self.assertEqual(score, 13)
+        self.assertEqual(score, 12)
         self.assertTrue(alert)
 
     def test_shop_can_raise_the_threshold(self):
