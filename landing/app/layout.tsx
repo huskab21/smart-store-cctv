@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Inter, Inter_Tight, Instrument_Serif, JetBrains_Mono } from "next/font/google";
 import { ClerkProvider } from "@clerk/nextjs";
+import MetaPixel from "./_components/MetaPixel";
 import "./globals.css";
 
 const inter = Inter({
@@ -46,6 +47,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     >
       <body>
         <ClerkProvider localization={CLERK_TEXT}>{children}</ClerkProvider>
+        <MetaPixel />
       </body>
     </html>
   );

@@ -32,9 +32,11 @@ export default function ContactForm() {
     startTransition(() => formAction(toFormData(JSON.parse(saved) as Draft)));
   }, [isSignedIn, formAction]);
 
-  // Pull the new firstName into the header right away.
+  // Pull the new firstName into the header right away; Lead feeds the Meta audience of people who sent the form.
   useEffect(() => {
-    if (state.ok) clerk.user?.reload().catch(() => {});
+    if (!state.ok) return;
+    clerk.user?.reload().catch(() => {});
+    window.fbq?.("track", "Lead");
   }, [state.ok, clerk]);
 
   const onSubmit = (e: FormEvent<HTMLFormElement>) => {
