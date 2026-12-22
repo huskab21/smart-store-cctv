@@ -2,117 +2,128 @@
 
 import { useEffect, useRef } from "react";
 
-// A ribbon of thin gold light strands behind the page: it flows slowly, fans out to the right,
-// and slides / tilts as the page scrolls. Drawn on one canvas; one still frame with reduced motion.
-const STEPS = 90; // points per strand
+// One gold stream of light that runs down the whole page like water. It lives in page space
+// (scrollY + pixel y), so scrolling travels along it. One WebGL fragment shader on a full-screen
+// triangle; with reduced motion it is redrawn only on scroll / resize. No WebGL: nothing is drawn.
+const VERTEX = `attribute vec2 a; void main() { gl_Position = vec4(a, 0.0, 1.0); }`;
 
-type Spark = { s: number; u: number; v: number; size: number };
+const FRAGMENT = `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+uniform vec2 uRes;      // viewport in CSS px
+uniform float uDpr;
+uniform float uScroll;  // window.scrollY
+uniform float uTime;    // seconds
+
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float noise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+             mix(hash(i + vec2(0.0, 1.0)), hash(i + 1.0), f.x), f.y);
+}
+float fbm(vec2 p) {
+  float v = 0.0, a = 0.5;
+  for (int i = 0; i < 3; i++) { v += a * noise(p); p = p * 2.03 + 17.0; a *= 0.5; }
+  return v / 0.875;
+}
+// Centre line of the stream, as a share of the width, at s viewport heights down the page
+float centre(float s) { return 0.5 + 0.3 * sin(s * 1.15 + 0.6) + 0.07 * sin(s * 2.9 + 2.0); }
+
+void main() {
+  vec2 px = gl_FragCoord.xy / uDpr;
+  float s = (uScroll + uRes.y - px.y) / uRes.y;
+  float slope = (centre(s + 0.01) - centre(s - 0.01)) / 0.02 * uRes.x / uRes.y;
+  // signed distance across the stream, in viewport heights
+  float d = (px.x - centre(s) * uRes.x) / uRes.y / sqrt(1.0 + slope * slope);
+  float t = uTime;
+
+  // domain-warped noise flowing downstream: the water's surface
+  vec2 p = vec2(3.0 * s - 0.12 * t, 14.0 * d);
+  vec2 q = vec2(fbm(0.6 * p + vec2(0.0, 0.05 * t)), fbm(0.6 * p + vec2(5.2, 1.3)));
+  float n = fbm(p + 0.8 * q);
+
+  float wid = 0.05 * (1.0 + 0.45 * sin(s * 1.7 + 1.0));
+  float x = (d + 0.015 * (q.x - 0.5)) / wid;
+  float body = exp(-x * x);
+  float halo = exp(-x * x * 0.12);
+  float core = exp(-x * x * 4.0);
+  float fibres = pow(0.5 + 0.5 * sin(x * 26.0 + n * 9.0), 12.0) * body;
+  float caustic = pow(1.0 - abs(2.0 * n - 1.0), 8.0) * body;
+
+  vec3 col = vec3(0.44, 0.26, 0.08) * halo * 0.35
+           + vec3(0.84, 0.64, 0.28) * (body * (0.25 + 0.35 * n) + fibres * 0.35)
+           + vec3(1.0, 0.94, 0.72) * (caustic * 0.9 + core * 0.25);
+  gl_FragColor = vec4(col * 0.85, 1.0);
+}`;
 
 export default function LightStream() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    const ctx = canvas?.getContext("2d");
-    if (!canvas || !ctx) return;
+    const gl = canvas?.getContext("webgl", { antialias: false, alpha: false });
+    if (!canvas || !gl) return;
+
+    const shader = (type: number, src: string) => {
+      const sh = gl.createShader(type);
+      if (!sh) return null;
+      gl.shaderSource(sh, src);
+      gl.compileShader(sh);
+      return gl.getShaderParameter(sh, gl.COMPILE_STATUS) ? sh : null;
+    };
+    const vs = shader(gl.VERTEX_SHADER, VERTEX);
+    const fs = shader(gl.FRAGMENT_SHADER, FRAGMENT);
+    const prog = gl.createProgram();
+    if (!vs || !fs || !prog) return; // decorative: no stream rather than an error
+    gl.attachShader(prog, vs);
+    gl.attachShader(prog, fs);
+    gl.bindAttribLocation(prog, 0, "a");
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return;
+    gl.useProgram(prog);
+
+    // one triangle that covers the screen
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+
+    const uRes = gl.getUniformLocation(prog, "uRes");
+    const uDpr = gl.getUniformLocation(prog, "uDpr");
+    const uScroll = gl.getUniformLocation(prog, "uScroll");
+    const uTime = gl.getUniformLocation(prog, "uTime");
     const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    let w = 0;
-    let h = 0;
-    let strands = 0;
     let frame = 0;
-    let sparks: Spark[] = [];
 
     const resize = () => {
-      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-      w = window.innerWidth;
-      h = window.innerHeight;
-      canvas.width = w * dpr;
-      canvas.height = h * dpr;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      strands = w < 760 ? 26 : 54;
-      sparks = Array.from({ length: w < 760 ? 30 : 70 }, () => ({
-        s: Math.random(),
-        u: Math.random(),
-        v: 0.0006 + Math.random() * 0.0016,
-        size: 0.6 + Math.random() * 1.6,
-      }));
-    };
-
-    // Point of strand s (0..1 across the ribbon) at u (0..1 along it), time t, scroll progress p
-    const point = (s: number, u: number, t: number, p: number) => {
-      const x = -0.1 * w + u * 1.2 * w;
-      const tilt = 0.55 - 0.35 * p; // the ribbon flattens as the page goes down
-      const base = h * (0.95 - 0.55 * p) - u * h * tilt;
-      const wave = Math.sin(u * 4.2 + t * 0.35) * h * 0.06 + Math.sin(u * 9 - t * 0.5) * h * 0.015;
-      const spread = h * (0.03 + 0.42 * Math.pow(u, 1.5)); // narrow on the left, fanned out on the right
-      // each strand has its own frequency, so strands cross like loose fibres
-      const wobble = Math.sin(u * (5 + s * 6) + s * 11 + t * 0.6) * h * 0.03 * u;
-      return [x, base + wave + (s - 0.5) * spread + wobble];
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      const dpr = Math.min(window.devicePixelRatio || 1, w < 760 ? 1 : 1.5);
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+      gl.viewport(0, 0, canvas.width, canvas.height);
+      gl.uniform2f(uRes, w, h);
+      gl.uniform1f(uDpr, dpr);
     };
 
     const draw = (now: number) => {
-      const t = now / 1000;
-      const max = document.documentElement.scrollHeight - h;
-      const p = max > 0 ? Math.min(window.scrollY / max, 1) : 0;
-      ctx.clearRect(0, 0, w, h);
-      ctx.globalCompositeOperation = "lighter";
-
-      // Soft glow under the ribbon
-      ctx.filter = "blur(28px)";
-      ctx.lineWidth = h * 0.09;
-      ctx.strokeStyle = "rgba(245, 170, 20, 0.22)";
-      ctx.beginPath();
-      for (let i = 0; i <= STEPS; i++) {
-        const [x, y] = point(0.5, i / STEPS, t, p);
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      }
-      ctx.stroke();
-      ctx.filter = "none";
-
-      // The strands: brighter in the middle of the ribbon, fading at both ends
-      ctx.lineWidth = 1;
-      for (let k = 0; k < strands; k++) {
-        const s = k / (strands - 1);
-        const edge = 1 - Math.abs(s - 0.5) * 2;
-        const grad = ctx.createLinearGradient(0, 0, w, 0);
-        const a = 0.08 + 0.32 * edge;
-        const warm = k % 3 === 0 ? "255, 150, 20" : k % 3 === 1 ? "255, 200, 60" : "255, 232, 150";
-        grad.addColorStop(0, `rgba(${warm}, 0)`);
-        grad.addColorStop(0.35, `rgba(${warm}, ${a})`);
-        grad.addColorStop(0.8, `rgba(${warm}, ${a * 0.8})`);
-        grad.addColorStop(1, `rgba(${warm}, 0)`);
-        ctx.strokeStyle = grad;
-        ctx.beginPath();
-        for (let i = 0; i <= STEPS; i++) {
-          const [x, y] = point(s, i / STEPS, t, p);
-          if (i === 0) ctx.moveTo(x, y);
-          else ctx.lineTo(x, y);
-        }
-        ctx.stroke();
-      }
-
-      // Sparks drifting along the strands
-      for (const sp of sparks) {
-        if (!still) sp.u = (sp.u + sp.v) % 1;
-        const [x, y] = point(sp.s, sp.u, t, p);
-        const fade = Math.sin(sp.u * Math.PI);
-        ctx.fillStyle = `rgba(255, 220, 120, ${0.7 * fade})`;
-        ctx.beginPath();
-        ctx.arc(x, y, sp.size, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.globalCompositeOperation = "source-over";
+      gl.uniform1f(uScroll, window.scrollY);
+      gl.uniform1f(uTime, still ? 0 : now / 1000);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
       if (!still) frame = requestAnimationFrame(draw);
     };
 
     const redrawStill = () => still && draw(0);
-    resize();
-    frame = requestAnimationFrame(draw);
     const onResize = () => {
       resize();
       redrawStill();
     };
+    resize();
+    frame = requestAnimationFrame(draw);
     window.addEventListener("resize", onResize);
     window.addEventListener("scroll", redrawStill, { passive: true });
     return () => {
