@@ -14,7 +14,6 @@ as plain JSON, read by action_model.py here and by action-model.js in the browse
 Two programs use the model and they read poses differently, so every clip is read both ways (--poses):
   frame   MediaPipe in video mode on the whole frame: the browser demo
   boxes   RF-DETR finds the person, MediaPipe reads the pose in that box one image at a time: detect.py
-  rtm     as boxes, with RTMPose-m in place of MediaPipe: detect.py --pose rtm, its default (--poses rtm; poses.RtmPoseFinder)
 A model taught on one kind caught 39 of 92 unseen thefts read the other way; taught on both, 53 (frame) and 50 (boxes).
 
 The demo's model sits in git and on the public site, so --publish trains it only on the datasets under
@@ -45,9 +44,8 @@ from poses import download_pose_model
 ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / "data"
 DEMO_MODEL = ROOT / "landing" / "demo" / "action-model.json"
-SOURCES = ("frame", "boxes", "rtm")  # the ways a clip's poses are read, see the top of this file
-DEFAULT_SOURCES = ("frame", "boxes")  # rtm on request: --publish keeps the browser demo's model as it was
-USED_BY = {"frame": "browser demo", "boxes": "detect.py", "rtm": "detect.py --pose rtm"}
+SOURCES = ("frame", "boxes")  # the ways a clip's poses are read, see the top of this file
+USED_BY = {"frame": "browser demo", "boxes": "detect.py"}
 DETECTOR = Path(__file__).parent / "models" / "rfdetr-nano.xml"  # detect.py's person detector, for "boxes"
 DETECT_EVERY = 2  # "boxes": the detector runs on every other pose, as in detect.py (5 and 10 times a second)
 DETECT_CONF = 0.4  # detect.py's --conf
@@ -138,7 +136,7 @@ def pose_frames(clip: Path, fisheye: bool = False):
     video.release()
 
 
-_boxes: dict = {}  # "boxes", "rtm": one detector and one pose reader per source per process (the pool keeps its workers)
+_boxes: dict = {}  # "boxes": one detector and one pose reader per process (the pool keeps its workers)
 
 
 def extract_poses(clip: Path, fisheye: bool = False, source: str = "frame") -> tuple[np.ndarray, float]:
@@ -150,22 +148,19 @@ def extract_poses(clip: Path, fisheye: bool = False, source: str = "frame") -> t
     have crowds.
     """
     poses, aspect = [], 1.0
-    if source in ("boxes", "rtm"):
+    if source == "boxes":
         if not _boxes:
             from detector import detect_people, load_detector
+            from poses import PoseFinder
 
-            _boxes.update(model=load_detector(DETECTOR, "CPU", 2), people=detect_people)
-        if source not in _boxes:
-            from poses import PoseFinder, RtmPoseFinder
-
-            _boxes[source] = RtmPoseFinder() if source == "rtm" else PoseFinder()
+            _boxes.update(model=load_detector(DETECTOR, "CPU", 2), people=detect_people, poses=PoseFinder())
         box = None
         for _, frame in pose_frames(clip, fisheye):
             aspect = frame.shape[1] / frame.shape[0]
             if len(poses) % DETECT_EVERY == 0:
                 people = _boxes["people"](_boxes["model"], frame, DETECT_CONF)
                 box = people.xyxy[int(people.box_area.argmax())] if len(people) else None
-            poses.append((_boxes[source].find(frame, box) if box is not None else None) or af.NO_POSE)
+            poses.append((_boxes["poses"].find(frame, box) if box is not None else None) or af.NO_POSE)
         return np.array(poses, dtype=np.float32).reshape(-1, 33, 3), aspect
     options = vision.PoseLandmarkerOptions(base_options=BaseOptions(model_asset_path=str(download_pose_model())),
                                            running_mode=vision.RunningMode.VIDEO, num_poses=1)
@@ -471,9 +466,8 @@ def main() -> int:
                     help="actions.json (boosted trees), or a .joblib name for the first RandomForest trainer")
     ap.add_argument("--publish", action="store_true",
                     help=f"also write {DEMO_MODEL.relative_to(ROOT)} for the browser demo, trained on data/public/ only")
-    ap.add_argument("--poses", nargs="+", choices=SOURCES, default=list(DEFAULT_SOURCES),
-                    help="how the clips' poses are read: frame (as the browser demo does), boxes (as detect.py does), "
-                         "rtm (as detect.py --pose rtm does); default frame and boxes")
+    ap.add_argument("--poses", nargs="+", choices=SOURCES, default=list(SOURCES),
+                    help="how the clips' poses are read: frame (as the browser demo does), boxes (as detect.py does); default both")
     ap.add_argument("--redo-poses", action="store_true")
     ap.add_argument("--fisheye", action="store_true", help="clips from a ceiling 360° camera: unwrap like detect.py --fisheye")
     ap.add_argument("--jobs", type=int, default=4, help="clips read at once when poses are not cached yet")
@@ -490,8 +484,8 @@ def main() -> int:
     sources = tuple(source for source in SOURCES if source in args.poses)
     if args.out.suffix == ".joblib":
         sources = ("frame",)  # the first trainer knows whole-frame poses only
-    elif {"boxes", "rtm"} & set(sources) and not DETECTOR.exists():
-        sources = tuple(source for source in sources if source == "frame")
+    elif "boxes" in sources and not DETECTOR.exists():
+        sources = tuple(source for source in sources if source != "boxes")
         print(f"models/{DETECTOR.name} is missing (export_model.py makes it): "
               + ("clips are read as whole frames only, so the model will fit the browser demo better than detect.py."
                  if sources else "poses cannot be read the way detect.py reads them."))
