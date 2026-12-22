@@ -84,7 +84,7 @@ export default function InkCard() {
         <div className="pipe-row">
           <span>↓ шалгаж байна</span>
           <small>
-            итгэл <b>{pct}</b>%
+            магадлал <b>{pct}</b>%
           </small>
         </div>
         <div className={`scan-bar${pct > 0 && pct < TARGET_PCT ? " reading" : ""}`}>
@@ -105,13 +105,10 @@ export default function InkCard() {
             Telegram · эзэн <b className="st" style={cssVars({ "--t": "4.1s" })}>✓</b>
           </li>
           <li className="st" style={cssVars({ "--t": "4s" })}>
-            SMS · ээлжийн ажилтан <b className="st" style={cssVars({ "--t": "4.3s" })}>✓</b>
+            Telegram · ээлжийн ажилтан <b className="st" style={cssVars({ "--t": "4.3s" })}>✓</b>
           </li>
           <li className="st" style={cssVars({ "--t": "4.2s" })}>
-            бичлэгийн хэсэг хадгалсан <b className="st" style={cssVars({ "--t": "4.5s" })}>✓</b>
-          </li>
-          <li className="st" style={cssVars({ "--t": "4.4s" })}>
-            ажилтны шийдвэр <b className="wip">хүлээгдэж буй</b>
+            тавиурын зураг хавсаргасан <b className="st" style={cssVars({ "--t": "4.5s" })}>✓</b>
           </li>
         </ul>
       </div>

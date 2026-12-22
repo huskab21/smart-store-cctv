@@ -8,8 +8,6 @@ const NAV = [
   { id: "features", label: "Боломж" },
   { id: "how", label: "Яаж ажилладаг" },
   { id: "try", label: "Туршиж үзэх" },
-  { id: "who", label: "Хэнд" },
-  { id: "privacy", label: "Нууцлал" },
   { id: "pricing", label: "Үнэ" },
   { id: "faq", label: "Асуулт" },
 ];
