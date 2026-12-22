@@ -24,6 +24,7 @@ NO_POSE = np.full((33, 2), np.nan, dtype=np.float32)
 MIN_FRAMES = 3  # .joblib models: fewer poses than this in a window says nothing about movement
 HIDE_PLACES = ("bag", "pocket", "chest")  # same order as classify_zone in rules.py
 PLACE_KEEP_S = 2.0  # a hand seen in a pocket / chest / bag zone this recently names the place of a model alert
+POSES = "boxes"  # how detect.py reads poses (train.py SOURCES): picks this program's alert bar from the model file
 
 
 @dataclass
@@ -41,8 +42,7 @@ class _Person:
 
 class ActionWatch:
     def __init__(self, model_path: Path, min_prob: float | None = None, hits: int | None = None,
-                 cooldown_s: float | None = None, aspect: float = 1.0, poses: str = "boxes"):
-        # poses: how the caller reads poses (train.py SOURCES), picks its alert bar from the model file
+                 cooldown_s: float | None = None, aspect: float = 1.0):
         self.aspect = aspect  # frame width / height; detect.py sets it once the first frame is read
         self.people: dict[int, dict | _Person] = {}
         if Path(model_path).suffix == ".json":
@@ -53,7 +53,7 @@ class ActionWatch:
             if any(saved.get(key) != value for key, value in want.items()):
                 raise ValueError(f"model was trained on other features ({saved}) than this code computes ({want})")
             alert = self.trees.alert
-            mine = (alert.get("minProbFor") or {}).get(poses, alert.get("minProb", 0.8))
+            mine = (alert.get("minProbFor") or {}).get(POSES, alert.get("minProb", 0.8))
             self.min_prob = float(mine) if min_prob is None else min_prob
             self.hits = int(alert.get("hits", 3)) if hits is None else hits
             self.cooldown_s = float(alert.get("cooldownS", 5.0)) if cooldown_s is None else cooldown_s

@@ -194,58 +194,5 @@ class MotionGateTest(unittest.TestCase):
         self.assertTrue(gate.moved(moving))
 
 
-class RtmPoseMaths(unittest.TestCase):
-    def test_crop_keeps_model_shape(self):
-        from poses import RTM_PADDING, RTM_SIZE, rtm_crop
-
-        center, scale = rtm_crop(np.array([100, 50, 140, 250]))  # tall box: height decides
-        self.assertEqual(center.tolist(), [120, 150])
-        self.assertAlmostEqual(scale[1], 200 * RTM_PADDING)
-        self.assertAlmostEqual(scale[0] / scale[1], RTM_SIZE[0] / RTM_SIZE[1])
-        center, scale = rtm_crop(np.array([0, 0, 300, 100]))  # wide box: width decides
-        self.assertAlmostEqual(scale[0], 300 * RTM_PADDING)
-
-    def test_decode_maps_peak_back_to_frame(self):
-        from poses import RTM_SIMCC_SPLIT, RTM_SIZE, rtm_decode
-
-        simcc_x, simcc_y = np.zeros((17, int(RTM_SIZE[0] * RTM_SIMCC_SPLIT))), np.zeros((17, int(RTM_SIZE[1] * RTM_SIMCC_SPLIT)))
-        simcc_x[:, RTM_SIZE[0]] = 0.8  # bin RTM_SIZE[0] = the middle of the input in x
-        simcc_y[:, RTM_SIZE[1]] = 0.6
-        points = rtm_decode(simcc_x, simcc_y, np.array([500.0, 300.0]), np.array([120.0, 160.0]))
-        np.testing.assert_allclose(points[0], [500, 300, 0.7])
-
-    def test_coco_lands_in_mediapipe_slots(self):
-        from poses import coco_to_pose
-        from rules import L_INDEX, L_WRIST, R_HIP
-
-        points = np.zeros((17, 3))
-        points[9] = [64, 48, 0.3]  # COCO left wrist at RTMPose's bar
-        points[12] = [32, 96, 0.9]  # COCO right hip
-        pose = coco_to_pose(points, 128, 96)
-        self.assertEqual(len(pose), 33)
-        self.assertEqual(pose[L_WRIST], (0.5, 0.5, 0.5))
-        self.assertEqual(pose[R_HIP], (0.25, 1.0, 1.0))
-        self.assertEqual(pose[L_INDEX][2], 0.0)  # COCO has no index knuckle: rules.py falls back to the wrist
-
-
-class DefaultActionsTest(unittest.TestCase):
-    def test_picks_the_first_model_taught_on_the_pose_reader(self):
-        import detect
-
-        with tempfile.TemporaryDirectory() as folder:
-            boxes, rtm, broken = Path(folder, "boxes.json"), Path(folder, "rtm.json"), Path(folder, "broken.json")
-            boxes.write_text(json.dumps({"alert": {"minProbFor": {"frame": 0.6, "boxes": 0.8}}}))
-            rtm.write_text(json.dumps({"alert": {"minProbFor": {"rtm": 0.7}}}))
-            broken.write_text("{")
-            saved = detect.ACTION_MODELS
-            detect.ACTION_MODELS = (Path(folder, "missing.json"), broken, boxes, rtm)
-            try:
-                self.assertEqual(detect.default_actions("rtm"), rtm)
-                self.assertEqual(detect.default_actions("boxes"), boxes)
-                self.assertIsNone(detect.default_actions("frame-only-elsewhere"))
-            finally:
-                detect.ACTION_MODELS = saved
-
-
 if __name__ == "__main__":
     unittest.main()

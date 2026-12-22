@@ -25,12 +25,12 @@ from action_watch import ActionWatch
 from alerts import notify
 from detector import MotionGate, detect_people, load_detector
 from faces import FaceWatch
-from labels import FLAG_S, draw_people, draw_points, find_font, person_label
+from labels import FLAG_S, draw_people, find_font, person_label
 from live_picture import LiveWriter
 
 ALERT_GAP_S = 60.0  # seconds between two alerts about the same person
 VERIFY_WAIT_S = 15.0  # --verify-shelf: a person still in front of the spot this long after a theft gets the alert anyway
-from poses import PoseFinder, RtmPoseFinder
+from poses import PoseFinder
 from rules import Rules, hand_point, step_person
 from score import ALERT_THRESHOLD, ScoreState, signal_from_event, step_score, theft_text
 from shelf_change import ShelfChange
@@ -38,12 +38,10 @@ from shelf_proof import ShelfProof
 from screen_source import LiveCapture, open_source
 
 DEFAULT_MODEL = Path(__file__).parent / "models" / "rfdetr-nano.xml"
-# The action model, first one found that has an alert bar for --pose: copied next to the detector (shop PC), fresh
-# from train.py, the RTMPose model in git (train.py --poses rtm), the browser demo's.
+# The action model, first one found: copied next to the detector (shop PC), fresh from train.py, the browser demo's.
 ROOT = Path(__file__).resolve().parents[2]
 ACTION_MODELS = (Path(__file__).parent / "models" / "actions.json", ROOT / "data" / "models" / "actions.json",
-                 Path(__file__).parent / "action-model-rtm.json", ROOT / "landing" / "demo" / "action-model.json")
-POSE_SOURCE = {"rtm": "rtm", "mediapipe": "boxes"}  # --pose -> train.py's name for that way of reading poses
+                 ROOT / "landing" / "demo" / "action-model.json")
 # DVRs over UDP drop packets and the frames smear; TCP is slower to start but clean.
 os.environ.setdefault("OPENCV_FFMPEG_CAPTURE_OPTIONS", "rtsp_transport;tcp")
 
@@ -52,17 +50,6 @@ PLACE_TEXT = {"pocket": "халаасандаа", "chest": "хувцасныха
 HIDDEN_TEXT = "нуусан"  # the model saw a hiding movement but no hand was in a pocket / chest / bag zone
 FORGET_S = 10  # a track unseen this long loses its hand state
 ACTION_AFTER_SHELF_S = 5  # with --actions, keep reading poses this long after a person was at the shelf
-
-
-def default_actions(source: str) -> Path | None:
-    """First of ACTION_MODELS with an alert bar for this pose reader: a model taught on other poses is unreliable."""
-    for path in ACTION_MODELS:
-        try:
-            if source in json.loads(path.read_text(encoding="utf-8")).get("alert", {}).get("minProbFor", {}):
-                return path
-        except (OSError, ValueError):
-            continue
-    return None
 
 
 def overlaps(box: np.ndarray, area: tuple[float, float, float, float]) -> bool:
@@ -151,10 +138,9 @@ def main() -> int:
     ap.add_argument("--watchlist", type=Path, help="folder of face photos (<name>.jpg) to recognise")
     ap.add_argument("--clip-start", type=datetime.fromisoformat, help="DVR time of the clip's first frame, e.g. 2026-12-09T14:03:05 (cloud clips)")
     ap.add_argument("--face-match", type=float, default=0.363, help="min face similarity 0..1 (SFace authors' value) for a watchlist hit")
-    ap.add_argument("--actions", type=Path,
+    ap.add_argument("--actions", type=Path, default=next((p for p in ACTION_MODELS if p.exists()), None),
                     help="action model from train.py: actions.json, or an older actions-<name>.joblib; alerts as model:<place>. "
-                         "Default: the first of models/actions.json, data/models/actions.json, action-model-rtm.json and the browser "
-                         "demo's model that was taught on --pose poses")
+                         "Default: models/actions.json, else data/models/actions.json, else the browser demo's model")
     ap.add_argument("--no-actions", action="store_true", help="rules only: do not load an action model")
     ap.add_argument("--fisheye", action="store_true", help="ceiling 360° camera: unwrap the circle into upright strips first")
     ap.add_argument("--actions-min", type=float, help="min model probability 0..1 for a model alert (default: the bar saved in the model file)")
@@ -178,13 +164,7 @@ def main() -> int:
                     "(the --show view without a window; camera_monitor.py shows them)")
     ap.add_argument("--pose-rate", type=float, default=10, help="poses per second for the action model, read in each watched person's "
                     "last box between analysed frames (the model learnt from 10 a second); 0 = only on analysed frames")
-    ap.add_argument("--pose", choices=tuple(POSE_SOURCE), default="rtm",
-                    help="pose model read in each person's box: rtm (RTMPose-m, finds far and overhead people) or mediapipe")
-    ap.add_argument("--points", action="store_true", help="draw each person's pose points in the --show / --live picture "
-                    "(checking the pose model; reads poses of everyone, so slower)")
     args = ap.parse_args()
-    if args.actions is None:
-        args.actions = default_actions(POSE_SOURCE[args.pose])
     global CAMERA, SAVER
     CAMERA = args.camera
     if not args.model.exists():
@@ -197,7 +177,7 @@ def main() -> int:
         print(f"bad --watchlist: {err}", file=sys.stderr)
         return 1
     try:
-        actions = ActionWatch(args.actions, args.actions_min, poses=POSE_SOURCE[args.pose]) if args.actions and not args.no_actions else None
+        actions = ActionWatch(args.actions, args.actions_min) if args.actions and not args.no_actions else None
     except (OSError, ValueError, ImportError) as err:
         print(f"bad --actions: {err}", file=sys.stderr)
         return 1
@@ -233,8 +213,7 @@ def main() -> int:
     last_inside: dict = {}  # track id -> last frame index it was inside
     face_tried: dict = {}  # track id -> last frame index its face was checked; -1 once matched
     index = 0
-    poses = RtmPoseFinder(args.threads) if args.pose == "rtm" else PoseFinder()
-    shown: dict = {}  # --points: track id -> its last pose
+    poses = PoseFinder()
     height, width = frame.shape[:2]
     painted = np.zeros((height, width), np.uint8)
     for ring in rings:  # one by one: fillPoly on all at once would leave overlapping parts empty
@@ -298,9 +277,9 @@ def main() -> int:
         cv2.setWindowProperty("vision", cv2.WND_PROP_TOPMOST, 1)  # opened from a shortcut it must not hide behind other windows
 
     def draw(picture: np.ndarray, overlay: tuple) -> np.ndarray:
-        found, colours, texts, points = overlay
+        found, colours, texts = overlay
         # The painted zone is not drawn: the owner wants the plain camera picture with only the people marked.
-        return draw_points(draw_people(picture.copy(), found.xyxy, colours, texts), points)
+        return draw_people(picture.copy(), found.xyxy, colours, texts)
 
     write_live = LiveWriter(args.live).write if args.live else None
     box_log = BoxWriter(args.boxes) if args.boxes else None
@@ -379,12 +358,8 @@ def main() -> int:
                 at_shelf_s[track] = t
             recent = actions is not None and t - at_shelf_s.get(track, -1e9) <= ACTION_AFTER_SHELF_S
             if not overlaps(box, shelf_box) and not recent and all(h.phase != "holding" for h in hands.values()):
-                if args.points:
-                    shown[track] = poses.find(frame, box)
                 continue
             landmarks = poses.find(frame, box)
-            if args.points:
-                shown[track] = landmarks
             hands, events = step_person(hands, landmarks, shelf, t * 1000, rules)
             people[track] = (hands, t)
             for side, event in events:
@@ -426,7 +401,7 @@ def main() -> int:
             texts = [person_label(i, i in flagged, actions.prob(i) if actions else None, cyrillic)
                      # always shown, 0 too: with no number the owner took the score for broken
                      + (f" · оноо {sum(e[1] for e in scores[i].entries) if i in scores else 0}" if cyrillic else "") for i in ids]
-            overlay[0] = (detections, colours, texts, [shown.pop(i, None) for i in ids] if args.points else [])
+            overlay[0] = (detections, colours, texts)
             if box_log and ids:
                 box_log.add(time.time(), detections.xyxy / (width, height, width, height), colours, texts)
             if args.show or not smooth:
