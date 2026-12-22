@@ -1,4 +1,4 @@
-"""Turn a missed theft in the rolling buffer into a labelled training clip.
+﻿"""Turn a missed theft in the rolling buffer into a labelled training clip.
 
 List the buffer with each file's wall-clock start:
     python mark.py
@@ -30,7 +30,7 @@ BUFFER = APP / "buffer"
 OUT = APP / "labeled"
 AHEAD = APP / "clock_ahead.txt"  # seconds the camera's burned-in clock runs ahead of the buffer file names (this PC's clock)
 LEAD, TAIL = 4.0, 2.0  # seconds of context kept before/after, so the model sees the shelf->pocket motion
-LABELS = ("pocket", "chest", "bag", "normal")  # what train.py learns from; any other label is skipped there
+LABELS = ("pocket", "chest", "bag", "normal", "snatch", "other")  # train.py learns from the first four and skips the rest; snatch = detect.py's SNATCH_S rule, other = a theft hidden elsewhere (see the note)
 DEFAULT_LABEL = "pocket"
 
 
@@ -54,7 +54,7 @@ def locate(t: float) -> tuple[str, float]:
     for began, f in reversed(tape()):
         if began <= t:
             return f.name, t - began
-    sys.exit("that moment is no longer in the buffer (it keeps the last 30 min)")
+    sys.exit("that moment is no longer in the buffer (it keeps the last 2 h)")
 
 
 def clock_ahead() -> float:

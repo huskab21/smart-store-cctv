@@ -76,9 +76,13 @@ class FaceWatch:
     def __init__(self, watchlist_dir: Path, threshold: float):
         self.detector, self.embedder = load_models()
         self.threshold = threshold  # cosine similarity; SFace authors use 0.363, tune on shop footage
+        self.folder, self.seen = watchlist_dir, watchlist_dir.stat().st_mtime
+        self.load()
+
+    def load(self) -> None:
         self.names: list[str] = []
         vectors = []
-        for photo in sorted(watchlist_dir.iterdir()):
+        for photo in sorted(self.folder.iterdir()):
             if photo.suffix.lower() not in IMAGE_TYPES:
                 continue
             image = cv2.imread(str(photo))
@@ -88,11 +92,18 @@ class FaceWatch:
             self.names.append(photo.stem.split("_")[0])
             vectors.append(embed(self.embedder, image, face))
         if not vectors:
-            raise ValueError(f"no photos in {watchlist_dir}")
+            raise ValueError(f"no photos in {self.folder}")
         self.vectors = np.stack(vectors)
 
     def match(self, person: np.ndarray) -> tuple[str, float] | None:
         """Best watchlist name for a person crop, or None when no face or no close match."""
+        changed = self.folder.stat().st_mtime
+        if changed != self.seen:  # a photo added while running (the monitor's button): no restart needed
+            self.seen, old = changed, (self.names, self.vectors)
+            try:
+                self.load()
+            except (OSError, ValueError):
+                self.names, self.vectors = old  # a bad photo must not stop the watch
         face = find_face(self.detector, person)
         if face is None:
             return None

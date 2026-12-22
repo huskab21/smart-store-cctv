@@ -43,6 +43,13 @@ class ShelfProof:
         spot = (slice(max(0, cy - r), cy + r), slice(max(0, cx - r), cx + r))
         return spot, self.clean[spot].astype(np.int16)
 
+    def signs(self, kept: tuple[tuple[slice, slice], np.ndarray]) -> tuple[int, int]:
+        """How many of the spot's pixels are lighter / darker now (less the median, as changed())."""
+        spot, was = kept
+        d = self.now[spot].astype(np.int16) - was
+        d = d - int(np.median(d))
+        return int((d > DIFF).sum()), int((d < -DIFF).sum())
+
     def changed(self, kept: tuple[tuple[slice, slice], np.ndarray]) -> bool | None:
         """True: the spot looks different now. False: it is as it was. None: somebody is still in front of it."""
         spot, was = kept
