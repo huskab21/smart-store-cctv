@@ -617,20 +617,5 @@ html.sidebar-hidden { overflow: hidden; }
 .shop-info a { text-decoration: underline; }
 .my-shop .muted { color: var(--muted); margin-bottom: 24px; }
 
-/* Gold aurora behind every section: drifts slowly and turns / rises with the scroll position */
-.aurora { position: fixed; inset: -25% -10%; pointer-events: none; z-index: 0; mix-blend-mode: screen; filter: blur(70px); opacity: 0.5; }
-.aurora-in { position: absolute; inset: 0; animation: aurora-scroll linear both; animation-timeline: scroll(root); }
-.aurora i { position: absolute; border-radius: 50%; animation: aurora-drift 22s ease-in-out infinite alternate; }
-.aurora i:nth-child(1) { left: 5%; top: 20%; width: 70vw; height: 22vh; background: linear-gradient(90deg, transparent, rgba(245, 179, 1, 0.55), rgba(255, 214, 102, 0.35), transparent); transform: rotate(-12deg); }
-.aurora i:nth-child(2) { left: 30%; top: 45%; width: 60vw; height: 16vh; background: linear-gradient(90deg, transparent, rgba(255, 194, 31, 0.4), rgba(245, 140, 1, 0.3), transparent); transform: rotate(8deg); animation-duration: 28s; animation-delay: -9s; }
-.aurora i:nth-child(3) { left: -10%; top: 65%; width: 55vw; height: 20vh; background: linear-gradient(90deg, transparent, rgba(255, 224, 140, 0.3), rgba(245, 179, 1, 0.4), transparent); transform: rotate(-4deg); animation-duration: 34s; animation-delay: -17s; }
-@keyframes aurora-drift {
-  0% { translate: -6vw 0; scale: 1 0.8; opacity: 0.6; }
-  50% { translate: 4vw -4vh; scale: 1.15 1.2; opacity: 1; }
-  100% { translate: 8vw 3vh; scale: 0.95 0.9; opacity: 0.7; }
-}
-@keyframes aurora-scroll {
-  from { transform: translateY(0) rotate(0deg); }
-  to { transform: translateY(-20vh) rotate(14deg); }
-}
-@media (prefers-reduced-motion: reduce) { .aurora i, .aurora-in { animation: none; } }
+/* Gold light-strand ribbon behind every section (LightStream.tsx) */
+.light-stream { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 0; mix-blend-mode: screen; }

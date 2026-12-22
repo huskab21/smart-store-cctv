@@ -1,6 +1,6 @@
 import CameraLens from "./_components/CameraLens";
 import ContactForm from "./_components/ContactForm";
-import Aurora from "./_components/Aurora";
+import LightStream from "./_components/LightStream";
 import BackgroundVideo from "./_components/BackgroundVideo";
 import InkCard from "./_components/InkCard";
 import ScrollReveal from "./_components/ScrollReveal";
@@ -98,7 +98,7 @@ export default function Home() {
       <SiteHeader />
       <Sidebar screens={SCREENS} />
       <BackgroundVideo />
-      <Aurora />
+      <LightStream />
 
       <main>
         {/* ===== 001 HERO ===== */}
