@@ -504,6 +504,7 @@ ul, ol { list-style: none; }
 @media (max-width: 760px) {
   :root { --gut: 16px; }
   .header-in .btn { display: none; }
+  .header-in .signout-btn { display: inline-flex; } /* the avatar menu is gone, so phones keep sign-out */
   .header-in .menu-btn { margin-left: auto; }
   .hero { min-height: auto; }
   .hero-in { padding-top: 56px; padding-bottom: 72px; }
