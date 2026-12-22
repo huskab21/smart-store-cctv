@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Show, SignInButton, UserButton, useUser } from "@clerk/nextjs";
+import { Show, SignInButton, SignOutButton, UserButton, useUser } from "@clerk/nextjs";
 
 const NAV = [
   { id: "problem", label: "Асуудал" },
@@ -87,9 +87,14 @@ export default function SiteHeader() {
           </nav>
           {user ? (
             // Signed in: the gold button shows who is signed in and opens «Миний дэлгүүр».
-            <a href="/my-shop/" className="btn solid sm account-btn">
-              {user.primaryEmailAddress?.emailAddress ?? user.firstName}
-            </a>
+            <div className="header-right">
+              <a href="/my-shop/" className="btn solid sm account-btn">
+                {user.primaryEmailAddress?.emailAddress ?? user.firstName}
+              </a>
+              <SignOutButton>
+                <button className="btn line sm">Гарах</button>
+              </SignOutButton>
+            </div>
           ) : (
             <a href="#contact" className="btn solid sm">
               Бидэнтэй нэгдэх <span aria-hidden="true">→</span>

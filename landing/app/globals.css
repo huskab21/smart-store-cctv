@@ -112,6 +112,7 @@ ul, ol { list-style: none; }
 .header-in { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-top: 16px; padding-bottom: 16px; }
 .account-btn { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; line-height: 44px; }
 .header-left { display: flex; align-items: center; gap: 16px; }
+.header-right { display: flex; align-items: center; gap: 10px; margin-left: auto; }
 .signin-btn { background: none; border: 0; color: inherit; font: inherit; font-size: 15px; opacity: 0.75; cursor: pointer; }
 .signin-btn:hover { opacity: 1; }
 .logo { display: inline-flex; align-items: center; gap: 10px; font-family: var(--font-inter-tight), sans-serif; font-weight: 700; font-size: 22px; letter-spacing: -0.03em; }
