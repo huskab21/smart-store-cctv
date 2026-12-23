@@ -19,13 +19,15 @@ def report_text(rows: list[dict], by: str, cameras_now: list[dict]) -> str:
     lines = [
         "Одоо камерт харагдаж байна: " + (", ".join(
             f"{c['cam']} {c['visible'] if c['fresh'] else '—'}" for c in cameras_now) or "мэдээлэлгүй"),
-        f"Дэлгүүрт орсон (үүдний камер): {head['entered']}",
+        f"Дэлгүүрт орсон (үүдний камер): {head['entered']}  (эрэгтэй {head['male']}, эмэгтэй {head['female']}, "
+        f"тодорхойгүй {head['unknown']})",
         f"Давхрын шугам давсан (орох + гарах): {head['floor_crossings']}",
         "",
-        f"{'хугацаа':<17}{'камер':<10}{'төрөл':<10}{'орсон':>7}{'гарсан':>8}",
+        f"{'хугацаа':<17}{'камер':<10}{'төрөл':<10}{'орсон':>7}{'гарсан':>8}{'эрэгтэй':>9}{'эмэгтэй':>9}{'тодорхойгүй':>13}",
     ]
     for cell in summarize(rows, by):
-        lines.append(f"{cell['bucket']:<17}{cell['cam']:<10}{cell['role']:<10}{cell['in']:>7}{cell['out']:>8}")
+        lines.append(f"{cell['bucket']:<17}{cell['cam']:<10}{cell['role']:<10}{cell['in']:>7}{cell['out']:>8}"
+                     f"{cell['male']:>9}{cell['female']:>9}{cell['unknown']:>13}")
     return "\n".join(lines)
 
 
