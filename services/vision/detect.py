@@ -35,8 +35,9 @@ ALERT_GAP_S = 60.0  # seconds between two alerts about the same person
 VERIFY_WAIT_S = 30.0
 # A theft waits for its shelf visit to end, but in a crowd other people keep the visit open and the tracker hands the
 # thief's number to one of them: the man who pocketed a phone at 10:40:40 was reported at 10:41:05, long after he
-# had gone (school camera, 2026-12-23). With two or more people at the shelf the wait is this short: the shelf
-# check reads a crowd as "unsure" anyway.
+# had gone (school camera, 2026-12-23). With two or more people at the parts he was at the wait is this short, and
+# a part still not judged then counts as "unsure": cut short with only the desk judged "same", the theft of
+# 11:01:29 was dropped. Parts he was never at do not count: a man sitting at the far table keeps that one open all day.
 CROWD_WAIT_S = 5.0
 from poses import PoseFinder
 from rules import Rules, hand_point, step_person
@@ -293,10 +294,11 @@ def main() -> int:
     picks: dict = {}  # track id -> [(time s, the spot its hand picked at as it was before, shelf_proof.py)]
     taken: list = []  # visits judged "taken" that still wait for a hand to hide: (first s, last s, part)
     hides: deque = deque(maxlen=50)  # (time s, track) of every hand_in_pocket / suspicious:* event
-    visits: deque = deque(maxlen=30)  # judged visits to a painted part: (first s, last s, taken / moved / same / unsure)
+    visits: deque = deque(maxlen=30)  # judged visits to a painted part: (first s, last s, taken / moved / same / unsure, part)
     parts: list = []  # snatch: each painted part's box, mask, visit [first, last s] and last 3 pictures with nobody at it
     waiting: list = []  # thefts not reported yet: (track, time s, hit, detail, spots), until the person steps away
-    crowd_s = -1e9  # last time (s) two or more people were at the painted parts
+    crowd_s: dict = {}  # part -> last time (s) two or more people were at it
+    been_at: dict = {}  # track id -> {part: last time (s) its box touched it}
     gate = args.model_gate if actions else 0  # --model-gate
     model_high: dict = {}  # track id -> last time (s) the action model gave it >= gate
     held: dict = {}  # track id -> (time s, detail) of a rules "hid it" that waits for the model to agree
@@ -455,7 +457,7 @@ def main() -> int:
                     part["visit"] = [visit[0] if visit else t, t]
                 elif visit and t - visit[1] >= SNATCH_SETTLE_S:
                     if not part["quiet"]:
-                        visits.append((visit[0], visit[1], "unsure"))  # no picture from before: somebody was there from the start
+                        visits.append((visit[0], visit[1], "unsure", number))  # no picture from before: somebody was there from the start
                     else:
                         def differ(a: np.ndarray, b: np.ndarray) -> tuple[int, int]:
                             """Pixels of this part lighter / darker in b than in a, less the median, as shelf_proof.py."""
@@ -471,7 +473,7 @@ def main() -> int:
                         # moving: the two real snatches 0; a man leaving the table unseen 87, 285.
                         kind = ("unsure" if moving >= 30 or total > SNATCH_MOST * int(part["mask"].sum()) else "same" if total < TAKEN_PIXELS
                                 else "taken" if min(lighter, darker) <= TAKEN_ONE_WAY * max(lighter, darker) else "moved")
-                        visits.append((visit[0], visit[1], kind))
+                        visits.append((visit[0], visit[1], kind, number))
                         took = kind == "taken" and stay <= SNATCH_S and total >= SNATCH_PIXELS
                         if kind == "taken" and not took:
                             taken.append((visit[0], visit[1], number))
@@ -489,17 +491,25 @@ def main() -> int:
                 part["last"] = proof.now  # the analysed frame before, for "moving"
             # A theft by the rules waits for the visit it happened in to be judged above (owner, 2026-12-22: the old
             # check of the spot round the hand let "read it and put it back" through twice and dropped a real one).
-            if sum(any(overlaps(box, p["box"]) for p in parts) for box in detections.xyxy) >= 2:
-                crowd_s = t
+            for number, part in enumerate(parts, 1):
+                there = [int(track) for track, box in zip(detections.tracker_id, detections.xyxy) if overlaps(box, part["box"])]
+                if len(there) >= 2:
+                    crowd_s[number] = t
+                for track in there:
+                    been_at.setdefault(track, {})[number] = t
+            been_at = {k: v for k, v in been_at.items() if t - max(v.values()) <= 60}
             still = []
             for track, at_s, hit, detail, spots in waiting:
                 # Only visits since this person's own first pick: #18's "taken" 5 s before #19 came let #19's
                 # "read it and put it back" through as a theft (2026-12-22 16:56:41).
                 since = min((at for at, _ in picks.get(track, [])), default=at_s)
-                kinds = {kind for first, last, kind in visits if first <= at_s <= last + 30 and last >= since}
-                if any(p["visit"] and p["visit"][0] <= at_s for p in parts) and t - at_s <= (CROWD_WAIT_S if crowd_s >= at_s else VERIFY_WAIT_S):
+                own = {n for n, at in been_at.get(track, {}).items() if at >= at_s - 10} or set(range(1, len(parts) + 1))
+                kinds = {kind for first, last, kind, n in visits if first <= at_s <= last + 30 and last >= since and n in own}
+                is_open = any(parts[n - 1]["visit"] and parts[n - 1]["visit"][0] <= at_s for n in own)
+                is_crowd = any(crowd_s.get(n, -1e9) >= at_s for n in own)
+                if is_open and t - at_s <= (CROWD_WAIT_S if is_crowd else VERIFY_WAIT_S):
                     still.append((track, at_s, hit, detail, spots))
-                elif kinds and kinds <= {"same", "moved"}:
+                elif kinds and kinds <= {"same", "moved"} and not is_open:
                     emit({"t": t, "track": track, "event": "theft_dropped", "score": hit["score"],
                           "reason": "put back" if "moved" in kinds else "shelf unchanged"}, args.clip_start)
                 else:  # taken, unsure, never left or never seen at a part: a false alert is better than a missed theft
