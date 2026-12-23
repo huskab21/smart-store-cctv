@@ -19,6 +19,8 @@ decisions live here and in PRs. Update this file in the PR that changes a decisi
   and adds points to the suspicion score (`docs/specs/suspicion-score.md`); the place (халаас / өвөр / уут) still
   comes from the body zones. Suspicious moments are kept as short clips (`event-clips.js`). The page installs as
   an app (PWA: `manifest.webmanifest`, `sw.js` served at `/sw.js` by a rewrite in `landing/next.config.ts`).
+- `landing/app/my-shop/`: the signed-in owner's page. With Clerk private metadata `storageShop` set, it lists that
+  shop's theft / suspicious clips and newest shelf picture from Supabase (`docs/supabase-setup.md` section 4).
 - `services/vision/`: Python service for an old laptop or mini PC next to the shop's DVR (most shops have no PC), reading RTSP from the DVR. RF-DETR Nano on OpenVINO (no torch at runtime),
   ByteTrack, the painted shelf zone, optional face watchlist (`faces.py`, `--watchlist`).
   Shelf zone (2026-12-19): `pick_zone.py` is a brush, the owner paints over the shelves (a box took the aisle in too);
@@ -68,7 +70,7 @@ decisions live here and in PRs. Update this file in the PR that changes a decisi
 ## Checks (run before saying a task is done)
 
 ```bash
-node --test landing/demo/*.test.js landing/shelf/*.test.js tools/*.test.mjs
+node --test landing/demo/*.test.js landing/shelf/*.test.js landing/app/my-shop/*.test.mjs tools/*.test.mjs
 (cd landing && npm run lint && npm run build)
 cd services/vision && .venv/bin/python -m unittest test_faces test_detect test_rules test_actions test_cloud test_action_model test_train test_updater test_shelf test_clips test_live_capture test_mark test_box_log test_shelf_proof
 ```

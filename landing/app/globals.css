@@ -634,3 +634,12 @@ html.sidebar-hidden { overflow: hidden; }
   to { transform: translateY(-20vh) rotate(14deg); }
 }
 @media (prefers-reduced-motion: reduce) { .aurora i, .aurora-in { animation: none; } }
+.shop-media { margin-top: 48px; }
+.shop-media-title { font-size: 24px; font-weight: 600; margin: 0 0 16px; }
+.clip-grid { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
+.clip-card video, .shelf-photo { width: 100%; border-radius: 8px; background: #000; display: block; }
+.clip-card p { margin: 8px 0 0; font-size: 14px; color: var(--muted); }
+.clip-kind { font-weight: 600; color: var(--text); }
+.clip-kind.theft { color: #ff6b6b; }
+.shelf-photo { margin-bottom: 8px; }
+.shelf-row { display: contents; }
