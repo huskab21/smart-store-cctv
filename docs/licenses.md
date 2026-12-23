@@ -54,8 +54,16 @@ The 21 clips in `data/samples/` (shop CCTV and phone videos from YouTube and new
 are labelled in `data/labels.csv` and go into `data/models/actions.json` only. That model, the clips and their
 labels stay out of git and off the public site. Open question for the team: ask the uploaders, or replace them
 with our own staged recordings before anything trained on them leaves the team.
+| supervision `LineZone`, `PolygonZone` (already installed) | `footfall.py`: line crossings | MIT | https://github.com/roboflow/supervision |
+| Roboflow trackers `ByteTrackTracker` (already installed) | `footfall_run.py`: one id per person | Apache-2.0 | https://github.com/roboflow/trackers |
+| OMZ `age-gender-recognition-retail-0013` (optional, **not in the repo, not downloaded by code**) | `gender.py`: perceived gender for footfall counts | Apache-2.0 per the open_model_zoo repo (reopen its LICENSE before shipping; repo in maintenance mode) | https://github.com/openvinotoolkit/open_model_zoo/tree/master/models/intel/age-gender-recognition-retail-0013 |
 
 ## Checked and not used
+
+Footfall research 2026-12-23 (not used): Ultralytics `ObjectCounter` and BoxMOT (AGPL-3.0); InsightFace genderage
+and MiVOLO weights (non-commercial); PA-100K body attributes (sources disagree: CC BY 4.0 vs research only);
+CrowdHuman / SCUT-HEAD head models (non-commercial data); `dima806/fairface_gender_image_detection` (Apache-2.0,
+but a ViT-Base, too slow for the shop CPU: fallback only).
 
 | Name | Why not |
 |---|---|

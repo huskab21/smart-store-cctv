@@ -65,6 +65,13 @@ decisions live here and in PRs. Update this file in the PR that changes a decisi
   missed with it, 5 of those 8 caught without it on replay; one normal clip then alerts). Its 16 marked clips (14 thefts,
   2 normal) are on the Drive in `pilot-nest-2026-12-21/labeled/`, the model taught with them is `models/actions-2026-12-21d.json`
   (unseen clips, `detect.py` reader: 6 of those 14 thefts at bar 0.68; all 219 clips: 64 of 124 thefts, 4 of 95 normal clips alert).
+- Footfall (2026-12-23, `docs/footfall.md`): `footfall_run.py` counts people crossing a painted line on one camera
+  (RF-DETR + ByteTrack + supervision `LineZone`, feet anchor, 2 frames on the new side), separate from `detect.py`.
+  Three numbers never added together: visible now (`now-<cam>.json`), line crossings (every camera, e.g. `--role floor`
+  for the 3rd floor) and shop entries ("in" on `--role entrance` cameras only). Perceived gender (male / female /
+  unknown) from OMZ `age-gender-recognition-retail-0013` only when its files sit in `models/` (copied by hand);
+  rows keep counts only, no picture, face or track id. `footfall_report.py` and the dashboard's `/footfall` page
+  show any span by hour / day / month.
 - `tools/`: `replay.mjs` (replay a demo recording), `score.mjs` (alerts vs marks).
 
 ## Checks (run before saying a task is done)
@@ -72,7 +79,7 @@ decisions live here and in PRs. Update this file in the PR that changes a decisi
 ```bash
 node --test landing/demo/*.test.js landing/shelf/*.test.js landing/app/my-shop/*.test.mjs tools/*.test.mjs
 (cd landing && npm run lint && npm run build)
-cd services/vision && .venv/bin/python -m unittest test_faces test_detect test_rules test_actions test_cloud test_action_model test_train test_updater test_shelf test_clips test_live_capture test_mark test_box_log test_shelf_proof
+cd services/vision && .venv/bin/python -m unittest test_faces test_detect test_rules test_actions test_cloud test_action_model test_train test_updater test_shelf test_clips test_live_capture test_mark test_box_log test_shelf_proof test_footfall
 ```
 
 On Windows the Python is `.venv/Scripts/python` (Git Bash) and `data/` is a plain folder unless you link it.
