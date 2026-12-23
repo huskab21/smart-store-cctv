@@ -1,6 +1,7 @@
 """Count people crossing a line on one camera, and how many it sees right now. Separate from detect.py (theft).
 
     python footfall_run.py rtsp://... --camera door --role entrance --line 0.1,0.7,0.9,0.7
+    python footfall_run.py rtsp://... --camera hall --role floor       # no line: visible now + people passed only
     python footfall_run.py clip.mp4 --camera floor3 --role floor --line 0.5,0.2,0.5,0.9 --out footfall
 
 Writes footfall/footfall-YYYY-MM.jsonl and footfall/now-<camera>.json (footfall.py); footfall_report.py and
@@ -19,7 +20,7 @@ import numpy as np
 
 from detect import DEFAULT_MODEL
 from detector import detect_people, load_detector
-from footfall import ROLES, EventLog, GenderVotes, crossings, make_tracker, parse_line
+from footfall import ROLES, EventLog, GenderVotes, Passers, crossings, make_tracker, parse_line
 from gender import MODEL_NAME, load_gender
 from screen_source import open_source
 
@@ -32,7 +33,7 @@ def main() -> int:
     ap.add_argument("source", help="rtsp://... URL, a video file, 0 for this PC's webcam, or screen")
     ap.add_argument("--camera", required=True, help="plain name kept in every row, e.g. door or floor3")
     ap.add_argument("--role", required=True, choices=ROLES, help="entrance: counts as shop entries; floor: crossings only")
-    ap.add_argument("--line", required=True, help="x1,y1,x2,y2 as shares of the picture 0..1")
+    ap.add_argument("--line", help="x1,y1,x2,y2 as shares of the picture 0..1; leave out to skip in / out counts")
     ap.add_argument("--swap", action="store_true", help="swap in and out")
     ap.add_argument("--out", type=Path, default=APP / "footfall", help="folder for the counts")
     ap.add_argument("--model", type=Path, default=DEFAULT_MODEL, help="person detector, OpenVINO IR")
@@ -67,7 +68,7 @@ def main() -> int:
         print(f"cannot read video from {args.source}", file=sys.stderr)
         return 1
     try:
-        line = parse_line(args.line, frame.shape[1], frame.shape[0])
+        line = parse_line(args.line, frame.shape[1], frame.shape[0]) if args.line else None
     except ValueError as err:
         print(f"bad --line: {err}", file=sys.stderr)
         return 1
@@ -77,6 +78,7 @@ def main() -> int:
     tracker = make_tracker(fps / step, args.conf)
     model = load_detector(args.model, args.device, args.threads)
     votes = GenderVotes()
+    passers = Passers()
     face_read: dict[int, float] = {}  # track id -> last time (s) its face was read
     index, last_now = 0, 0.0
     while ok:
@@ -85,20 +87,25 @@ def main() -> int:
             people = tracker.update(detect_people(model, frame, args.conf))
             people = people[people.tracker_id >= 0]
             now = time.time()
+            passers.see(people.tracker_id, now)
             if p_male:
                 read_faces(frame, people, face_detector, p_male, votes, face_read, now)
-            for track, direction in crossings(line, people, args.swap):
+            for track, direction in crossings(line, people, args.swap) if line else []:
                 log.crossing(datetime.now(), direction, votes.answer(track) if direction == "in" else "unknown")
             if now - last_now >= 1:
-                log.now(datetime.now(), len(people))
+                log.now(datetime.now(), [votes.answer(int(t)) for t in people.tracker_id])
                 last_now = now
-                seen = {int(t) for t in people.tracker_id}
-                for track in [t for t in face_read if t not in seen]:
+                for track in passers.gone(now):
+                    log.crossing(datetime.now(), "passed", votes.answer(track))
+                kept = set(passers.last)  # keep a track's face reads until it is written as passed
+                for track in [t for t in face_read if t not in kept]:
                     face_read.pop(track)
-                votes.forget(seen)
+                votes.forget(kept)
         ok, frame = cap.read()
         index += 1
-    log.now(datetime.now(), 0)
+    for track in passers.gone(float("inf")):
+        log.crossing(datetime.now(), "passed", votes.answer(track))
+    log.now(datetime.now(), [])
     return 0
 
 

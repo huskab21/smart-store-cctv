@@ -1,11 +1,13 @@
 """Footfall: people crossing a painted line, people visible right now, and totals for any time span.
 
-Three separate numbers, never added together:
-- visible: people the camera sees at this moment (now-<camera>.json, rewritten each second)
+Four separate numbers, never added together:
+- visible: people the camera sees at this moment, with perceived gender (now-<camera>.json, rewritten each second)
+- passed: people who walked through the picture, one row per person when they leave it (no line needed)
 - crossings: people who crossed the line in / out (every camera, e.g. the 3rd-floor stairs)
 - entered: "in" crossings of the cameras whose role is "entrance" only: the shop's footfall
 
-Only counts are kept: one JSON line per crossing (time, camera, role, direction, perceived gender or "unknown").
+Only counts are kept: one JSON line per crossing or passer (time, camera, role, direction "in" / "out" / "passed",
+perceived gender or "unknown").
 No pictures, faces, face numbers or track ids are written.
 """
 
@@ -29,6 +31,9 @@ CROSS_FRAMES = 2
 # Perceived gender needs this many face reads and a mean this far from 0.5, else "unknown".
 # shortcut: 2 reads and 0.2 are guesses, not measured on Mongolian faces; tune them on a labelled clip.
 MIN_VOTES, MIN_MARGIN = 2, 0.2
+# A person counts as "passed" once unseen this long, and only if seen in this many analysed frames (drops flickers).
+# shortcut: a person hidden longer than LOST_S (behind a pillar) and found again counts twice; tune on a real clip.
+LOST_S, MIN_FRAMES = 3.0, 3
 
 
 def make_tracker(frame_rate: float, conf: float) -> ByteTrackTracker:
@@ -84,6 +89,25 @@ class GenderVotes:
             del self.reads[track]
 
 
+class Passers:
+    """Tracks in the picture; gone() hands back each one once, after it has been unseen for LOST_S seconds."""
+
+    def __init__(self) -> None:
+        self.last: dict[int, float] = {}
+        self.frames: dict[int, int] = defaultdict(int)
+
+    def see(self, tracks, now: float) -> None:
+        for track in tracks:
+            self.last[int(track)] = now
+            self.frames[int(track)] += 1
+
+    def gone(self, now: float) -> list[int]:
+        done = [t for t, seen in self.last.items() if now - seen >= LOST_S]
+        for track in done:
+            del self.last[track]
+        return [t for t in done if self.frames.pop(t) >= MIN_FRAMES]
+
+
 class EventLog:
     """footfall-YYYY-MM.jsonl (one line per crossing) and now-<camera>.json (people visible) in one folder."""
 
@@ -102,11 +126,13 @@ class EventLog:
             out.write(json.dumps(row) + "\n")
         return row
 
-    def now(self, at: datetime, visible: int) -> None:
+    def now(self, at: datetime, genders: list[str]) -> None:
+        """genders: one perceived gender per person visible now."""
         path = self.folder / f"now-{self.camera}.json"
         temp = path.with_suffix(".tmp")
+        counts = {g: sum(1 for x in genders if (x if x in GENDERS else "unknown") == g) for g in GENDERS}
         temp.write_text(json.dumps({"at": at.strftime(TIME_FORMAT), "cam": self.camera, "role": self.role,
-                                    "visible": visible}), encoding="utf-8")
+                                    "visible": len(genders), **counts}), encoding="utf-8")
         os.replace(temp, path)  # the dashboard never reads half a file
 
 
@@ -130,31 +156,36 @@ def read_crossings(folder: Path, start: datetime, end: datetime) -> list[dict]:
 
 
 def summarize(rows: list[dict], by: str) -> list[dict]:
-    """Per time bucket (hour / day / month) and camera: in, out, and the perceived gender of "in" crossings."""
+    """Per time bucket (hour / day / month) and camera: in, out, passed, and the perceived gender of those passed."""
     if by not in BUCKETS:
         raise ValueError(f"by must be one of {tuple(BUCKETS)}")
     table: dict = {}
     for row in rows:
         key = (row["_at"].strftime(BUCKETS[by]), row.get("role", ""), row.get("cam", ""))
         cell = table.setdefault(key, {"bucket": key[0], "role": key[1], "cam": key[2], "in": 0, "out": 0,
-                                      "male": 0, "female": 0, "unknown": 0})
+                                      "passed": 0, "male": 0, "female": 0, "unknown": 0})
         direction = row.get("dir")
-        if direction not in ("in", "out"):
+        if direction not in ("in", "out", "passed"):
             continue
         cell[direction] += 1
-        if direction == "in":
-            gender = row.get("gender")
-            cell[gender if gender in GENDERS else "unknown"] += 1
+        if direction == "passed":
+            cell[gender_of(row)] += 1
     return [table[k] for k in sorted(table)]
 
 
 def totals(rows: list[dict]) -> dict:
-    """The span's headline numbers: shop entries (entrance cameras only) apart from floor crossings."""
+    """The span's headline numbers: shop entries (entrance cameras only, with gender), floor crossings, and people
+    who passed through any camera's picture (with gender)."""
     entered = [r for r in rows if r.get("role") == "entrance" and r.get("dir") == "in"]
-    floor = [r for r in rows if r.get("role") == "floor"]
-    genders = {g: sum(1 for r in entered if (r.get("gender") if r.get("gender") in GENDERS else "unknown") == g)
-               for g in GENDERS}
-    return {"entered": len(entered), "floor_crossings": len(floor), **genders}
+    floor = [r for r in rows if r.get("role") == "floor" and r.get("dir") in ("in", "out")]
+    passed = [r for r in rows if r.get("dir") == "passed"]
+    return {"entered": len(entered), "floor_crossings": len(floor),
+            **{g: sum(1 for r in entered if gender_of(r) == g) for g in GENDERS},
+            "passed": len(passed), **{f"passed_{g}": sum(1 for r in passed if gender_of(r) == g) for g in GENDERS}}
+
+
+def gender_of(row: dict) -> str:
+    return row.get("gender") if row.get("gender") in GENDERS else "unknown"
 
 
 def read_now(folder: Path, max_age_s: float = 30, now: datetime | None = None) -> list[dict]:

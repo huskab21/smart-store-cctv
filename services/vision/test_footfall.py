@@ -13,7 +13,7 @@ import numpy as np
 import supervision as sv
 
 from dashboard import make_handler
-from footfall import EventLog, GenderVotes, crossings, make_tracker, parse_line, read_crossings, read_now, summarize, totals
+from footfall import EventLog, GenderVotes, Passers, crossings, make_tracker, parse_line, read_crossings, read_now, summarize, totals
 from footfall_page import footfall_page, parse_span
 from footfall_report import report_text
 from gender import load_gender, prepare
@@ -95,6 +95,19 @@ class GenderVotesTest(unittest.TestCase):
         self.assertEqual(set(votes.reads), {2})
 
 
+class PassersTest(unittest.TestCase):
+    def test_each_person_is_handed_back_once_after_leaving(self):
+        passers = Passers()
+        for second in range(5):
+            passers.see([1, 2] if second < 4 else [1], float(second))  # 2 leaves after second 3
+        passers.see([3], 4.0)  # 3 flickers once
+        self.assertEqual(passers.gone(5.0), [])
+        self.assertEqual(passers.gone(6.0), [2])  # unseen 3 s
+        self.assertEqual(passers.gone(6.5), [])  # never twice
+        self.assertEqual(passers.gone(7.0), [1])  # 3 seen in 1 frame only: dropped
+        self.assertEqual(passers.last, {})
+
+
 class LogAndSummaryTest(unittest.TestCase):
     def setUp(self):
         self.folder = Path(tempfile.mkdtemp())
@@ -108,6 +121,10 @@ class LogAndSummaryTest(unittest.TestCase):
         door.crossing(datetime(2027, 1, 1, 0, 1), "in", "female")  # next month's file
         floor.crossing(datetime(2026, 12, 23, 10, 30), "in", "male")
         floor.crossing(datetime(2026, 12, 23, 10, 31), "out", "unknown")
+        floor.crossing(datetime(2026, 12, 23, 10, 32), "passed", "male")
+        floor.crossing(datetime(2026, 12, 23, 10, 33), "passed", "male")
+        floor.crossing(datetime(2026, 12, 23, 11, 0), "passed", "female")
+        door.crossing(datetime(2026, 12, 23, 11, 1), "passed", "unknown")
         with (self.folder / "footfall-2026-12.jsonl").open("a", encoding="utf-8") as out:
             out.write("not json\n")
 
@@ -117,12 +134,13 @@ class LogAndSummaryTest(unittest.TestCase):
 
     def test_span_is_start_inclusive_end_exclusive_across_months(self):
         rows = read_crossings(self.folder, datetime(2026, 12, 23, 10), datetime(2026, 12, 23, 11))
-        self.assertEqual(len(rows), 4)
+        self.assertEqual(len(rows), 6)  # 4 crossings + 2 passed
         self.assertEqual(len(read_crossings(self.folder, datetime(2026, 12, 31), datetime(2027, 1, 2))), 2)
 
     def test_entries_are_apart_from_floor_crossings(self):
         rows = read_crossings(self.folder, datetime(2026, 12, 1), datetime(2027, 2, 1))
-        self.assertEqual(totals(rows), {"entered": 5, "floor_crossings": 2, "male": 1, "female": 2, "unknown": 2})
+        self.assertEqual(totals(rows), {"entered": 5, "floor_crossings": 2, "male": 1, "female": 2, "unknown": 2,
+                                       "passed": 4, "passed_male": 2, "passed_female": 1, "passed_unknown": 1})
 
     def test_summary_by_hour_day_and_month(self):
         rows = read_crossings(self.folder, datetime(2026, 12, 23), datetime(2026, 12, 24))
@@ -130,6 +148,8 @@ class LogAndSummaryTest(unittest.TestCase):
         self.assertEqual(hours[("2026-12-23 10:00", "door")]["in"], 2)
         self.assertEqual(hours[("2026-12-23 11:00", "door")]["out"], 1)
         self.assertEqual(hours[("2026-12-23 10:00", "floor3")]["out"], 1)
+        self.assertEqual((hours[("2026-12-23 10:00", "floor3")]["passed"], hours[("2026-12-23 10:00", "floor3")]["male"]),
+                         (2, 2))  # gender columns count people passed, not crossings
         months = summarize(read_crossings(self.folder, datetime(2026, 12, 1), datetime(2027, 2, 1)), "month")
         self.assertEqual([(c["bucket"], c["cam"], c["in"]) for c in months],
                          [("2026-12", "door", 4), ("2026-12", "floor3", 1), ("2027-01", "door", 1)])
@@ -143,24 +163,28 @@ class LogAndSummaryTest(unittest.TestCase):
             EventLog(self.folder, "door", "exit")
 
     def test_now_shows_each_camera_and_marks_stale_ones(self):
-        EventLog(self.folder, "door", "entrance").now(datetime(2026, 12, 23, 12, 0, 0), 3)
-        EventLog(self.folder, "floor3", "floor").now(datetime(2026, 12, 23, 11, 0, 0), 7)
+        EventLog(self.folder, "door", "entrance").now(datetime(2026, 12, 23, 12, 0, 0), ["male", "female", "unknown"])
+        EventLog(self.folder, "floor3", "floor").now(datetime(2026, 12, 23, 11, 0, 0), ["male"] * 7)
         now = read_now(self.folder, now=datetime(2026, 12, 23, 12, 0, 10))
         self.assertEqual([(c["cam"], c["visible"], c["fresh"]) for c in now], [("door", 3, True), ("floor3", 7, False)])
+        self.assertEqual((now[0]["male"], now[0]["female"], now[0]["unknown"]), (1, 1, 1))
 
     def test_page_and_report_show_the_three_numbers_apart(self):
-        EventLog(self.folder, "door", "entrance").now(datetime(2026, 12, 23, 12, 0, 0), 3)
+        EventLog(self.folder, "door", "entrance").now(datetime(2026, 12, 23, 12, 0, 0), ["male", "female", "unknown"])
         start, end = datetime(2026, 12, 23), datetime(2026, 12, 24)
         page = footfall_page(self.folder, start, end, "hour", now=datetime(2026, 12, 23, 12, 0, 5))
         self.assertIn("<b>3</b>", page)  # visible now
         self.assertIn("<b>3</b> удаа орсон", page)  # entries on the 23rd
         self.assertIn("<b>2</b> (орох + гарах)", page)  # floor crossings
+        self.assertIn("<b>4</b> хүн.\nэрэгтэй 2 (67%), эмэгтэй 1 (33%), тодорхойгүй 1", page)  # passed
+        self.assertIn("<b>3</b> (эрэгтэй 1 (50%), эмэгтэй 1 (50%), тодорхойгүй 1)", page)  # visible now
         text = report_text(read_crossings(self.folder, start, end), "day", [])
         self.assertIn("Дэлгүүрт орсон (үүдний камер): 3", text)
         self.assertIn("Давхрын шугам давсан (орох + гарах): 2", text)
+        self.assertIn("Камерын доогуур өнгөрсөн: 4  (эрэгтэй 2 (67%)", text)
 
     def test_page_escapes_camera_names(self):
-        EventLog(self.folder, "a<b>", "entrance").now(datetime(2026, 12, 23, 12), 1)
+        EventLog(self.folder, "a<b>", "entrance").now(datetime(2026, 12, 23, 12), ["male"])
         page = footfall_page(self.folder, datetime(2026, 12, 23), datetime(2026, 12, 24), "hour",
                              now=datetime(2026, 12, 23, 12))
         self.assertNotIn("a<b>", page)

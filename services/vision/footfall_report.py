@@ -10,6 +10,7 @@ from datetime import datetime
 from pathlib import Path
 
 from footfall import BUCKETS, read_crossings, read_now, summarize, totals
+from footfall_page import split
 
 APP = Path(__file__).parent
 
@@ -18,15 +19,17 @@ def report_text(rows: list[dict], by: str, cameras_now: list[dict]) -> str:
     head = totals(rows)
     lines = [
         "Одоо камерт харагдаж байна: " + (", ".join(
-            f"{c['cam']} {c['visible'] if c['fresh'] else '—'}" for c in cameras_now) or "мэдээлэлгүй"),
-        f"Дэлгүүрт орсон (үүдний камер): {head['entered']}  (эрэгтэй {head['male']}, эмэгтэй {head['female']}, "
-        f"тодорхойгүй {head['unknown']})",
+            f"{c['cam']} {c['visible']} ({split(c.get('male', 0), c.get('female', 0), c.get('unknown', 0))})"
+            if c["fresh"] else f"{c['cam']} —" for c in cameras_now) or "мэдээлэлгүй"),
+        f"Камерын доогуур өнгөрсөн: {head['passed']}  "
+        f"({split(head['passed_male'], head['passed_female'], head['passed_unknown'])})",
+        f"Дэлгүүрт орсон (үүдний камер): {head['entered']}  ({split(head['male'], head['female'], head['unknown'])})",
         f"Давхрын шугам давсан (орох + гарах): {head['floor_crossings']}",
         "",
-        f"{'хугацаа':<17}{'камер':<10}{'төрөл':<10}{'орсон':>7}{'гарсан':>8}{'эрэгтэй':>9}{'эмэгтэй':>9}{'тодорхойгүй':>13}",
+        f"{'хугацаа':<17}{'камер':<10}{'төрөл':<10}{'орсон':>7}{'гарсан':>8}{'өнгөрсөн':>10}{'эрэгтэй':>9}{'эмэгтэй':>9}{'тодорхойгүй':>13}",
     ]
     for cell in summarize(rows, by):
-        lines.append(f"{cell['bucket']:<17}{cell['cam']:<10}{cell['role']:<10}{cell['in']:>7}{cell['out']:>8}"
+        lines.append(f"{cell['bucket']:<17}{cell['cam']:<10}{cell['role']:<10}{cell['in']:>7}{cell['out']:>8}{cell['passed']:>10}"
                      f"{cell['male']:>9}{cell['female']:>9}{cell['unknown']:>13}")
     return "\n".join(lines)
 
