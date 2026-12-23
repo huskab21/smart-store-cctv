@@ -88,3 +88,15 @@ The free plan has 1 GB of storage: download and clear old days, or move to Pro, 
 
 Pictures show customers and staff. Before turning this on: the owner's written consent and a sign at the door
 (docs/pilot/consent.md); keep only what training needs and delete the rest.
+
+## 4. The owner's «Миний дэлгүүр» page (smartcctv.online/my-shop)
+
+The signed-in owner sees their last 3 days of `theft` and `suspicious` clips (`theft-clips`) and the newest shelf
+picture with each shelf's reading (`shelf-snapshots`). Code: `landing/app/my-shop/storage.ts`.
+
+1. Vercel → Project → Settings → Environment Variables: `SUPABASE_URL` and `SUPABASE_SECRET_KEY` (the secret /
+   service_role key; it stays on the server and only makes one-hour signed links).
+2. Clerk dashboard → Users → the owner → Metadata → **Private**: `{"storageShop": "<folder>"}`, the folder name
+   the shop PC uploads to (line 3 of its `supabase.txt`, letters, digits, `-` and `_`). Without it the page shows
+   only the join details, so one owner never sees another shop's footage.
+3. Only after the owner's written consent (`docs/pilot/consent.md`): faces are not blurred.

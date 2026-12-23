@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { auth, currentUser } from "@clerk/nextjs/server";
 import Link from "next/link";
 import { z } from "zod";
+import { isShopFolder } from "./paths";
+import ShopMedia from "./ShopMedia";
 
 export const metadata: Metadata = { title: "Миний дэлгүүр | Смарт Камер" };
 
@@ -24,6 +26,8 @@ export default async function MyShopPage() {
   const user = await currentUser();
   const parsed = SavedJoin.safeParse(user?.privateMetadata?.join);
   const join = parsed.success ? parsed.data : null;
+  // Set by the team in Clerk once the shop PC uploads: the folder name of supabase.txt line 3.
+  const storageShop = user?.privateMetadata?.storageShop;
 
   return (
     <main className="wrap my-shop">
@@ -41,6 +45,7 @@ export default async function MyShopPage() {
           </dl>
           <p className="muted">Бид тантай холбогдож камерыг тохируулна. Мэдээллээ өөрчлөх бол маягтыг дахин илгээнэ үү.</p>
           <Link href="/#contact" className="btn sm">Мэдээлэл засах</Link>
+          {isShopFolder(storageShop) && <ShopMedia shop={storageShop} />}
         </>
       ) : (
         <>
