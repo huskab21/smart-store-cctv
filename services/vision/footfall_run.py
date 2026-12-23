@@ -16,11 +16,10 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from trackers import ByteTrackTracker
 
 from detect import DEFAULT_MODEL
 from detector import detect_people, load_detector
-from footfall import ROLES, EventLog, GenderVotes, crossings, parse_line
+from footfall import ROLES, EventLog, GenderVotes, crossings, make_tracker, parse_line
 from gender import MODEL_NAME, load_gender
 from screen_source import open_source
 
@@ -75,7 +74,7 @@ def main() -> int:
 
     fps = cap.get(cv2.CAP_PROP_FPS) or 25
     step = max(1, round(fps / args.rate))
-    tracker = ByteTrackTracker(frame_rate=fps / step)
+    tracker = make_tracker(fps / step, args.conf)
     model = load_detector(args.model, args.device, args.threads)
     votes = GenderVotes()
     face_read: dict[int, float] = {}  # track id -> last time (s) its face was read

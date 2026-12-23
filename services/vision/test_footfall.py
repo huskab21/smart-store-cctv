@@ -13,7 +13,7 @@ import numpy as np
 import supervision as sv
 
 from dashboard import make_handler
-from footfall import EventLog, GenderVotes, crossings, parse_line, read_crossings, read_now, summarize, totals
+from footfall import EventLog, GenderVotes, crossings, make_tracker, parse_line, read_crossings, read_now, summarize, totals
 from footfall_page import footfall_page, parse_span
 from footfall_report import report_text
 from gender import load_gender, prepare
@@ -55,6 +55,16 @@ class LineTest(unittest.TestCase):
     def test_staying_on_one_side_never_counts(self):
         self.assertEqual(walk(self.line, 4, [10, 20, 30, 40, 50, 60]), [])
         self.assertEqual(crossings(self.line, sv.Detections.empty()), [])
+
+    def test_a_low_score_walker_is_tracked_and_counted(self):
+        # Real top-down people score ~0.6; the tracker's own default (0.7) never tracked them, so they never counted.
+        tracker, found = make_tracker(5, 0.4), []
+        for y in [60, 70, 80, 90, 110, 120, 130, 140]:
+            seen = sv.Detections(xyxy=np.array([[40, y - 80, 60, y]], dtype=np.float32),
+                                 confidence=np.array([0.5], dtype=np.float32), class_id=np.array([0]))
+            people = tracker.update(seen)
+            found += [d for _, d in crossings(self.line, people[people.tracker_id >= 0])]
+        self.assertEqual(len(found), 1)
 
     def test_bad_lines_are_refused(self):
         for text in ("0,0.5,1", "0,0.5,1,1.5", "0.2,0.2,0.2,0.2", "a,b,c,d"):

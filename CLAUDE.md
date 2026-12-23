@@ -67,6 +67,7 @@ decisions live here and in PRs. Update this file in the PR that changes a decisi
   (unseen clips, `detect.py` reader: 6 of those 14 thefts at bar 0.68; all 219 clips: 64 of 124 thefts, 4 of 95 normal clips alert).
 - Footfall (2026-12-23, `docs/footfall.md`): `footfall_run.py` counts people crossing a painted line on one camera
   (RF-DETR + ByteTrack + supervision `LineZone`, feet anchor, 2 frames on the new side), separate from `detect.py`.
+  ByteTrack starts a track at `--conf` (`footfall.make_tracker`): its 0.7 default left half the people untracked.
   Three numbers never added together: visible now (`now-<cam>.json`), line crossings (every camera, e.g. `--role floor`
   for the 3rd floor) and shop entries ("in" on `--role entrance` cameras only). Perceived gender (male / female /
   unknown) from OMZ `age-gender-recognition-retail-0013` only when its files sit in `models/` (copied by hand);

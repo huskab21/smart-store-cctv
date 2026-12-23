@@ -17,6 +17,7 @@ from pathlib import Path
 
 import numpy as np
 import supervision as sv
+from trackers import ByteTrackTracker
 
 ROLES = ("entrance", "floor")
 GENDERS = ("male", "female", "unknown")
@@ -28,6 +29,13 @@ CROSS_FRAMES = 2
 # Perceived gender needs this many face reads and a mean this far from 0.5, else "unknown".
 # shortcut: 2 reads and 0.2 are guesses, not measured on Mongolian faces; tune them on a labelled clip.
 MIN_VOTES, MIN_MARGIN = 2, 0.2
+
+
+def make_tracker(frame_rate: float, conf: float) -> ByteTrackTracker:
+    """ByteTrack that starts a track from any detection footfall keeps. Its defaults (0.7 to start a track) left half
+    the people of a busy top-down clip untracked, so they never counted: 8 of ~19 crossings, 17 with these values."""
+    return ByteTrackTracker(frame_rate=frame_rate, track_activation_threshold=conf,
+                            high_conf_det_threshold=min(conf + 0.1, 0.9))
 
 
 def parse_line(text: str, width: int, height: int) -> sv.LineZone:
