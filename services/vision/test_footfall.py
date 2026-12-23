@@ -13,10 +13,9 @@ import numpy as np
 import supervision as sv
 
 from dashboard import make_handler
-from footfall import EventLog, GenderVotes, crossings, make_tracker, parse_line, read_crossings, read_now, summarize, totals
+from footfall import EventLog, crossings, make_tracker, parse_line, read_crossings, read_now, summarize, totals
 from footfall_page import footfall_page, parse_span
 from footfall_report import report_text
-from gender import load_gender, prepare
 
 
 def person(track: int, feet_y: float) -> sv.Detections:
@@ -72,48 +71,25 @@ class LineTest(unittest.TestCase):
                 parse_line(text, 100, 100)
 
 
-class GenderVotesTest(unittest.TestCase):
-    def test_answer_needs_two_reads_and_a_clear_mean(self):
-        votes = GenderVotes()
-        votes.add(1, 0.9)
-        self.assertEqual(votes.answer(1), "unknown")  # one read
-        votes.add(1, 0.8)
-        self.assertEqual(votes.answer(1), "male")
-        votes.add(2, 0.1)
-        votes.add(2, 0.2)
-        self.assertEqual(votes.answer(2), "female")
-        votes.add(3, 0.6)
-        votes.add(3, 0.5)
-        self.assertEqual(votes.answer(3), "unknown")  # too close to 0.5
-        self.assertEqual(votes.answer(99), "unknown")  # no face ever read
-
-    def test_forget_drops_lost_tracks(self):
-        votes = GenderVotes()
-        votes.add(1, 0.9)
-        votes.add(2, 0.1)
-        votes.forget({2})
-        self.assertEqual(set(votes.reads), {2})
-
-
 class LogAndSummaryTest(unittest.TestCase):
     def setUp(self):
         self.folder = Path(tempfile.mkdtemp())
         door = EventLog(self.folder, "door", "entrance")
         floor = EventLog(self.folder, "floor3", "floor")
-        door.crossing(datetime(2026, 12, 23, 10, 5), "in", "male")
-        door.crossing(datetime(2026, 12, 23, 10, 40), "in", "female")
-        door.crossing(datetime(2026, 12, 23, 11, 15), "in", "unknown")
-        door.crossing(datetime(2026, 12, 23, 11, 20), "out", "unknown")
-        door.crossing(datetime(2026, 12, 31, 23, 59), "in", "bogus")  # stored as unknown
-        door.crossing(datetime(2027, 1, 1, 0, 1), "in", "female")  # next month's file
-        floor.crossing(datetime(2026, 12, 23, 10, 30), "in", "male")
-        floor.crossing(datetime(2026, 12, 23, 10, 31), "out", "unknown")
+        door.crossing(datetime(2026, 12, 23, 10, 5), "in")
+        door.crossing(datetime(2026, 12, 23, 10, 40), "in")
+        door.crossing(datetime(2026, 12, 23, 11, 15), "in")
+        door.crossing(datetime(2026, 12, 23, 11, 20), "out")
+        door.crossing(datetime(2026, 12, 31, 23, 59), "in")
+        door.crossing(datetime(2027, 1, 1, 0, 1), "in")  # next month's file
+        floor.crossing(datetime(2026, 12, 23, 10, 30), "in")
+        floor.crossing(datetime(2026, 12, 23, 10, 31), "out")
         with (self.folder / "footfall-2026-12.jsonl").open("a", encoding="utf-8") as out:
             out.write("not json\n")
 
     def test_rows_keep_no_picture_or_track(self):
         line = (self.folder / "footfall-2026-12.jsonl").read_text(encoding="utf-8").splitlines()[0]
-        self.assertEqual(set(json.loads(line)), {"at", "cam", "role", "dir", "gender"})
+        self.assertEqual(set(json.loads(line)), {"at", "cam", "role", "dir"})
 
     def test_span_is_start_inclusive_end_exclusive_across_months(self):
         rows = read_crossings(self.folder, datetime(2026, 12, 23, 10), datetime(2026, 12, 23, 11))
@@ -122,7 +98,7 @@ class LogAndSummaryTest(unittest.TestCase):
 
     def test_entries_are_apart_from_floor_crossings(self):
         rows = read_crossings(self.folder, datetime(2026, 12, 1), datetime(2027, 2, 1))
-        self.assertEqual(totals(rows), {"entered": 5, "floor_crossings": 2, "male": 1, "female": 2, "unknown": 2})
+        self.assertEqual(totals(rows), {"entered": 5, "floor_crossings": 2})
 
     def test_summary_by_hour_day_and_month(self):
         rows = read_crossings(self.folder, datetime(2026, 12, 23), datetime(2026, 12, 24))
@@ -192,16 +168,6 @@ class SpanTest(unittest.TestCase):
                          (datetime(2026, 12, 23), datetime(2026, 12, 24), "hour"))
         self.assertEqual(parse_span({"from": ["2026-12-01T09:00"], "to": ["2026-12-01T18:00"], "by": ["day"]}, today),
                          (datetime(2026, 12, 1, 9), datetime(2026, 12, 1, 18), "day"))
-
-
-class GenderModelTest(unittest.TestCase):
-    def test_missing_model_means_gender_off(self):
-        self.assertIsNone(load_gender(Path(tempfile.mkdtemp()) / "age-gender-recognition-retail-0013.xml"))
-
-    def test_face_is_resized_to_the_model_input(self):
-        tensor = prepare(np.full((120, 90, 3), 200, np.uint8))
-        self.assertEqual(tensor.shape, (1, 3, 62, 62))
-        self.assertEqual(float(tensor.max()), 200.0)  # 0..255, no scaling
 
 
 if __name__ == "__main__":
