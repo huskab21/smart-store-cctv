@@ -1,0 +1,31 @@
+name: Vision tests on Windows
+
+# The shop PCs run Windows: camera_monitor.py draws with Windows calls no Mac or Linux has.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - services/vision/**
+      - .github/workflows/vision-windows.yml
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      PYTHONUTF8: "1"
+    defaults:
+      run:
+        working-directory: services/vision
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: services/vision/requirements.txt
+      - run: pip install -r requirements.txt
+      - run: python -m unittest -v test_camera_monitor test_multi_cam test_suspect_face test_faces test_detect
