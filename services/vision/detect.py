@@ -25,9 +25,10 @@ from box_log import BoxWriter
 from action_watch import ActionWatch
 from alerts import notify
 from detector import MotionGate, detect_people, load_detector
-from faces import FaceWatch
+from faces import FaceWatch, load_models
 from labels import FLAG_S, draw_people, find_font, person_label
 from live_picture import LiveWriter
+from suspect_face import SuspectFaces
 
 ALERT_GAP_S = 60.0  # seconds between two alerts about the same person
 # --verify-shelf: a person still at the shelf this long after a theft gets the alert anyway. 30, not 15: the reader of
@@ -205,6 +206,9 @@ def main() -> int:
     ap.add_argument("--camera", default="", help="camera name put in every event line and alert, e.g. 5 (multi_cam.py sets it)")
     ap.add_argument("--no-alerts", action="store_true", help="log only: no popup or Telegram for thefts (multi_cam.py sets it "
                     "while alerts_off.txt exists); the events still go to the log and camera_monitor.py")
+    ap.add_argument("--face-photo", action="store_true", help="send the clearest face pictures of the person with a theft "
+                    "alert, the whole person if no face was clear (suspect_face.py). They go to Telegram: only with the "
+                    "owner's written consent")
     ap.add_argument("--boxes", type=Path, help="folder that keeps what was drawn on each analysed frame (box_log.py), "
                     "so camera_monitor.py can show the tags again when the owner rewinds")
     ap.add_argument("--live", type=Path, help="write the labelled picture to this file, a live_picture.py map "
@@ -223,6 +227,12 @@ def main() -> int:
     except (OSError, ValueError) as err:
         print(f"bad --watchlist: {err}", file=sys.stderr)
         return 1
+    suspects = None
+    if args.face_photo and not args.no_alerts:
+        try:
+            suspects = SuspectFaces(load_models()[0])
+        except (OSError, cv2.error) as err:  # first run with no internet: the theft watch goes on without pictures
+            print(f"--face-photo is off: no face model ({type(err).__name__})", file=sys.stderr)
     try:
         actions = ActionWatch(args.actions, args.actions_min) if args.actions and not args.no_actions else None
     except (OSError, ValueError, ImportError) as err:
@@ -302,7 +312,10 @@ def main() -> int:
         if at_s - alerted.get(track, -ALERT_GAP_S) >= ALERT_GAP_S:
             alerted[track] = at_s
             # No red popup for a theft (owner, 2026-12-22): camera_monitor.py lists it with the picture of the moment.
-            notify(f"Камер {args.camera}: {text}" if args.camera else text, popup=False)
+            jpg, has_face = suspects.photo(track) if suspects else (b"", False)
+            if suspects and not has_face:
+                text += " · Тод царай олдсонгүй"
+            notify(f"Камер {args.camera}: {text}" if args.camera else text, jpg, popup=False)
 
     def add_signal(track: int, at_s: float, signal: str, detail: str = "") -> None:
         """Adds a signal's points; a rule or model event under --threshold points only goes to the log, never as theft."""
@@ -415,6 +428,8 @@ def main() -> int:
             stats[2] += time.monotonic() - began
             detections = tracker.update(found_now)
             detections = detections[detections.tracker_id >= 0]  # -1 = not yet confirmed
+        if suspects:
+            suspects.see(frame, detections.tracker_id, detections.xyxy.reshape(-1, 4), started if clock else index / fps)
         # Centre, not feet: the camera looks down at the shelf, so feet rarely fall inside the painted part.
         centre = detections.xyxy.reshape(-1, 4)[:, :2] / 2 + detections.xyxy.reshape(-1, 4)[:, 2:] / 2
         in_zone = painted[centre[:, 1].astype(int).clip(0, height - 1), centre[:, 0].astype(int).clip(0, width - 1)] > 0

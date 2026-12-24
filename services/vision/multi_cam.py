@@ -11,6 +11,7 @@ Sized for a weak PC: the analysed rate per camera (rate.txt, default 0.5 frames/
 main.txt: channels read from the DVR's main stream (subtype=0), e.g. "2,7". On a sub stream a person far from the
 camera is 50-80 px tall and the pose reader finds them in 7-35% of pictures (measured 2026-12-19; 60-64% on the
 main stream), so hands at the shelf go unseen. It costs decoding a 2-8 MP stream: only for cameras that need it.
+face_photo.txt: while it exists theft alerts carry the person's clearest face pictures (detect.py --face-photo).
 threshold.txt: the points that count as theft, e.g. 13 (default: score.py's 10).
 A PC with a graphics card: device.txt holding DML or DML:1 (detector.py) and a higher rate.txt.
 detect.py skips the model on a still picture, so a camera nobody walks past costs little.
@@ -56,14 +57,19 @@ def alerts_off() -> bool:
     return (APP / "alerts_off.txt").exists()
 
 
+def face_photo() -> bool:
+    """face_photo.txt next to this file: the owner agreed in writing that faces go to their Telegram with an alert."""
+    return (APP / "face_photo.txt").exists()
+
+
 def command(base: str, channel: int, rate: float, pose_rate: float = 10, quiet: bool = False, device: str = "CPU",
-            threshold: int = ALERT_THRESHOLD, main: bool = False, threads: int = 1) -> list[str]:
+            threshold: int = ALERT_THRESHOLD, main: bool = False, threads: int = 1, faces: bool = False) -> list[str]:
     # pose_rate: the action model learnt from 10 poses a second; fewer and a quick hiding move falls between them.
     # Poses are read only for people at a shelf, in their last box, so they cost far less than the detector.
     url = channel_url(base, channel)
     return [sys.executable, str(APP / "detect.py"), url.replace("subtype=1", "subtype=0") if main else url, "--zone", str(ZONES / f"ch{channel}.json"),
             "--rate", str(rate), "--threads", str(threads), "--device", device, "--pose-rate", str(pose_rate), "--camera", str(channel),
-            "--live", str(LIVE / f"ch{channel}.raw"), "--threshold", str(threshold)] + (["--no-alerts"] if quiet else [])
+            "--live", str(LIVE / f"ch{channel}.raw"), "--threshold", str(threshold)] + (["--no-alerts"] if quiet else []) + (["--face-photo"] if faces else [])
 
 
 def main() -> int:
@@ -100,7 +106,7 @@ def main() -> int:
             log = open(LOGS / f"detect-ch{ch}.log", "a", encoding="utf-8")
             log.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} start camera {ch}\n")
             log.flush()
-            p = subprocess.Popen(command(base, ch, rate, pose_rate, alerts_off(), device, threshold, ch in main, threads), cwd=APP, stdout=log, stderr=log,
+            p = subprocess.Popen(command(base, ch, rate, pose_rate, alerts_off(), device, threshold, ch in main, threads, face_photo()), cwd=APP, stdout=log, stderr=log,
                                  creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             running[ch] = (p, (zone.stat().st_mtime, threshold, ch in main), log)
             stopped_at.pop(ch, None)

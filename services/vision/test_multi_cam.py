@@ -41,6 +41,8 @@ class MultiCam(unittest.TestCase):
         self.assertIn("channel=5&subtype=0", mc.command(BASE, 5, 0.5, main=True)[2])
         self.assertNotIn("--no-alerts", cmd)
         self.assertIn("--no-alerts", mc.command(BASE, 5, 0.5, quiet=True))
+        self.assertNotIn("--face-photo", cmd)
+        self.assertIn("--face-photo", mc.command(BASE, 5, 0.5, faces=True))
 
 
 if __name__ == "__main__":
