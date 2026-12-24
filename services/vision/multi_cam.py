@@ -11,7 +11,6 @@ Sized for a weak PC: the analysed rate per camera (rate.txt, default 0.5 frames/
 main.txt: channels read from the DVR's main stream (subtype=0), e.g. "2,7". On a sub stream a person far from the
 camera is 50-80 px tall and the pose reader finds them in 7-35% of pictures (measured 2026-12-19; 60-64% on the
 main stream), so hands at the shelf go unseen. It costs decoding a 2-8 MP stream: only for cameras that need it.
-face_photo.txt: while it exists theft alerts carry the person's clearest face pictures (detect.py --face-photo).
 threshold.txt: the points that count as theft, e.g. 13 (default: score.py's 10).
 A PC with a graphics card: device.txt holding DML or DML:1 (detector.py) and a higher rate.txt.
 detect.py skips the model on a still picture, so a camera nobody walks past costs little.
@@ -28,6 +27,7 @@ from score import ALERT_THRESHOLD
 APP = Path(__file__).resolve().parent
 ZONES = APP / "zones"
 LOGS = APP / "logs"
+SUSPECTS = APP / "suspects"  # face pictures of people with a theft (suspect_face.py, camera_monitor.py)
 LIVE = APP / "live"  # ch<N>.raw: each camera's picture with boxes and labels (live_picture.py, camera_monitor.py)
 RESTART_S = 10
 SCAN_S = 30
@@ -57,19 +57,14 @@ def alerts_off() -> bool:
     return (APP / "alerts_off.txt").exists()
 
 
-def face_photo() -> bool:
-    """face_photo.txt next to this file: the owner agreed in writing that faces go to their Telegram with an alert."""
-    return (APP / "face_photo.txt").exists()
-
-
 def command(base: str, channel: int, rate: float, pose_rate: float = 10, quiet: bool = False, device: str = "CPU",
-            threshold: int = ALERT_THRESHOLD, main: bool = False, threads: int = 1, faces: bool = False) -> list[str]:
+            threshold: int = ALERT_THRESHOLD, main: bool = False, threads: int = 1) -> list[str]:
     # pose_rate: the action model learnt from 10 poses a second; fewer and a quick hiding move falls between them.
     # Poses are read only for people at a shelf, in their last box, so they cost far less than the detector.
     url = channel_url(base, channel)
     return [sys.executable, str(APP / "detect.py"), url.replace("subtype=1", "subtype=0") if main else url, "--zone", str(ZONES / f"ch{channel}.json"),
             "--rate", str(rate), "--threads", str(threads), "--device", device, "--pose-rate", str(pose_rate), "--camera", str(channel),
-            "--live", str(LIVE / f"ch{channel}.raw"), "--threshold", str(threshold)] + (["--no-alerts"] if quiet else []) + (["--face-photo"] if faces else [])
+            "--live", str(LIVE / f"ch{channel}.raw"), "--suspects", str(SUSPECTS), "--threshold", str(threshold)] + (["--no-alerts"] if quiet else [])
 
 
 def main() -> int:
@@ -77,7 +72,7 @@ def main() -> int:
     LOGS.mkdir(exist_ok=True)
     ZONES.mkdir(exist_ok=True)
     LIVE.mkdir(exist_ok=True)
-    running: dict[int, tuple[subprocess.Popen, tuple, object]] = {}  # channel -> (process, (zone mtime, threshold, main stream, face photo), log file)
+    running: dict[int, tuple[subprocess.Popen, float, object]] = {}  # channel -> (process, (zone mtime, threshold, main stream), log file)
     stopped_at: dict[int, float] = {}
     while True:
         channels = read_channels(APP / "cameras.txt")
@@ -89,13 +84,12 @@ def main() -> int:
         # trail the people at any rate.txt above 2. Four take 113 ms; only for a PC with cores to spare.
         threads = round(read_rate(APP / "threads.txt", 1))
         device = (APP / "device.txt").read_text(encoding="utf-8").strip() if (APP / "device.txt").exists() else "CPU"
-        faces = face_photo()
         for ch in channels:
             zone = ZONES / f"ch{ch}.json"
             proc = running.get(ch)
-            if proc and proc[0].poll() is None and zone.exists() and (zone.stat().st_mtime, threshold, ch in main, faces) == proc[1]:
-                continue  # running on its current zone, threshold, stream and face photo switch
-            if proc and proc[0].poll() is None:  # zone re-saved or deleted, threshold.txt, main.txt or face_photo.txt changed: restart on the new one
+            if proc and proc[0].poll() is None and zone.exists() and (zone.stat().st_mtime, threshold, ch in main) == proc[1]:
+                continue  # running on its current zone, threshold and stream
+            if proc and proc[0].poll() is None:  # zone re-saved or deleted, threshold.txt or main.txt changed: restart on the new one
                 proc[0].kill()
                 proc[0].wait()
             if proc:
@@ -107,9 +101,9 @@ def main() -> int:
             log = open(LOGS / f"detect-ch{ch}.log", "a", encoding="utf-8")
             log.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} start camera {ch}\n")
             log.flush()
-            p = subprocess.Popen(command(base, ch, rate, pose_rate, alerts_off(), device, threshold, ch in main, threads, faces), cwd=APP, stdout=log, stderr=log,
+            p = subprocess.Popen(command(base, ch, rate, pose_rate, alerts_off(), device, threshold, ch in main, threads), cwd=APP, stdout=log, stderr=log,
                                  creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-            running[ch] = (p, (zone.stat().st_mtime, threshold, ch in main, faces), log)
+            running[ch] = (p, (zone.stat().st_mtime, threshold, ch in main), log)
             stopped_at.pop(ch, None)
             print(f"{time.strftime('%H:%M:%S')} camera {ch} started (pid {p.pid})", flush=True)
         for ch in [c for c in running if c not in channels]:  # taken out of cameras.txt

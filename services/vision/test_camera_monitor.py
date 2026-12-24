@@ -4,10 +4,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import cv2
 import numpy as np
 
 import camera_monitor as cm
-import multi_cam as mc
 
 
 class TheftPicture(unittest.TestCase):
@@ -47,18 +47,29 @@ class TheftPicture(unittest.TestCase):
             m.root.destroy()
 
 
-class FacePhotoSwitch(unittest.TestCase):
-    def test_button_switches_the_file_multi_cam_reads(self):
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(cm, "APP", Path(tmp)), mock.patch.object(mc, "APP", Path(tmp)):
+class SuspectPicture(unittest.TestCase):
+    def test_theft_shows_the_suspect_and_the_button_enlarges_the_newest(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(cm, "SUSPECTS", Path(tmp)):
             m = cm.Monitor()
             try:
-                self.assertIn("унтраалттай", m.face_button.cget("text"))
-                m.face_button.invoke()
-                self.assertTrue(mc.face_photo())
-                self.assertIn("АСААЛТТАЙ", m.face_button.cget("text"))
-                m.face_button.invoke()
-                self.assertFalse(mc.face_photo())
-                self.assertIn("унтраалттай", m.face_button.cget("text"))
+                m.show_suspect()
+                self.assertIsNone(m.snap)
+                self.assertIn("алга", m.events.get("1.0", "1.end"))
+                for name, grey in (("ch5-20261223-235959-9-face.jpg", 60), ("ch2-20261224-101500-3-body.jpg", 200)):
+                    jpg = cv2.imencode(".jpg", np.full((600, 200, 3), grey, np.uint8))[1]
+                    (Path(tmp) / name).write_bytes(jpg.tobytes())
+                m.add_theft(m.channels[0], "10:15 theft", "ch2-20261224-101500-3-body.jpg")
+                self.assertEqual(m.events.get("1.0", "1.end"), "10:15 theft")
+                self.assertEqual(m.events.get("2.0", "2.end"), cm.NO_FACE)
+                (name,) = m.snaps
+                self.assertLessEqual(m.snaps[name][0].height(), cm.FACE_MAX_H)
+                m.add_theft(m.channels[0], "10:16 theft", "gone.jpg")  # the file is missing: the line still comes
+                self.assertEqual(m.events.get("1.0", "1.end"), "10:16 theft")
+                m.show_suspect()
+                self.assertEqual(m.snap[0], 2)
+                self.assertGreater(int(m.snap[2].mean()), 150)
+                self.assertIn("12/24 10:15", m.snap[1])
+                m.tick()  # draws it
             finally:
                 m.root.destroy()
 
@@ -69,7 +80,6 @@ PHOTO = Path(cm.APP) / "watchlist" / "turshilt.jpg"  # this PC's own test face
 @unittest.skipUnless(PHOTO.exists(), "no face photo on this PC")
 class Enroll(unittest.TestCase):
     def test_button_saves_the_face_on_screen_and_the_running_watch_picks_it_up(self):
-        import cv2
         from faces import FaceWatch
 
         face = cv2.imread(str(PHOTO))

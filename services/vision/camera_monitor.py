@@ -29,11 +29,13 @@ import mark
 from box_log import BoxReader
 from labels import draw_people
 from live_picture import LiveReader
-from multi_cam import APP, LIVE, LOGS, alerts_off, face_photo, read_channels
+from multi_cam import APP, LIVE, LOGS, SUSPECTS, alerts_off, read_channels
 
 STALE_S = 20  # no new picture this long: the camera is not being watched (stream down, detector restarting)
 THEFT_HOLD_S = 60  # a tile stays «сэжигтэй» this long after a theft
 MAX_EVENTS = 40
+NO_FACE = "Тод царай олдсонгүй"
+FACE_MAX_H = 260  # a suspect's picture in the list: a whole person is tall
 SNAP_WAIT_MS = 500  # the log line is written just before the person's box turns red in the live picture
 BAR_H = 54  # the rewind bar under the picture
 BG, PANEL, RED, ORANGE, GREY = "#0b0b0b", "#161616", "#dc2626", "#f59e0b", "#9ca3af"
@@ -52,6 +54,14 @@ def monitors() -> list[tuple[int, int, int, int, bool]]:
 
     ctypes.windll.user32.EnumDisplayMonitors(None, None, proc(cb), 0)
     return out or [(0, 0, 1366, 768, True)]
+
+
+def read_picture(path: Path) -> np.ndarray | None:
+    """Not cv2.imread: it cannot open a path with Cyrillic in it on Windows."""
+    try:
+        return cv2.imdecode(np.frombuffer(path.read_bytes(), np.uint8), cv2.IMREAD_COLOR)
+    except (OSError, cv2.error):
+        return None
 
 
 @lru_cache
@@ -144,10 +154,6 @@ class Monitor:
         self.events.pack(fill="both", expand=True, padx=12)
         tk.Button(side, text="✕ Гарах", font=("Segoe UI", 13, "bold"), bg="#2b2b2b", fg="white", relief="flat",
                   command=self.root.destroy).pack(fill="x", padx=12, pady=12)
-        self.face_button = tk.Button(side, font=("Segoe UI", 11, "bold"), fg="white", relief="flat", takefocus=0,
-                                     command=self.toggle_face_photo)
-        self.face_button.pack(fill="x", padx=12)
-        self.show_face_photo()
         self.add_line(f"{time.strftime('%H:%M')} Хяналт эхэллээ: камер {', '.join(map(str, self.channels))}", "info")
 
         # Rewind: still = the frozen or recorded picture shown instead of the live one (None = live).
@@ -171,6 +177,7 @@ class Monitor:
         self.play_button = button("▶ Тоглуулах", self.play)
         self.watchlist, self.face_detector = APP / "watchlist", None
         button("👤 Сэжигтнийг таниулах", self.enroll).configure(bg="#7c2d12")
+        button("📷 Сэжигтний царай", self.show_suspect).configure(bg="#7c2d12")
         self.root.bind("<space>", lambda e: self.pause())
 
         self.canvas = tk.Label(self.root, bg=BG, bd=0, highlightthickness=0)
@@ -181,25 +188,6 @@ class Monitor:
         self.root.bind("q", lambda e: self.root.destroy())
         self.layout = (1, 1, 1, 1)
         self.tick()
-
-    def show_face_photo(self):
-        on = face_photo()
-        self.face_button.configure(text=f"📷 Царайны зураг Telegram руу: {'АСААЛТТАЙ' if on else 'унтраалттай'}",
-                                   bg="#166534" if on else "#2b2b2b", wraplength=290)
-
-    def toggle_face_photo(self):
-        """face_photo.txt on / off: multi_cam.py sees it within 30 s and restarts the cameras with it."""
-        switch = APP / "face_photo.txt"
-        if face_photo():
-            switch.unlink()
-            text = "Царайны зураг илгээхийг унтраалаа"
-        else:
-            switch.touch()
-            text = "Царайны зураг илгээхийг асаалаа: зөвхөн дэлгүүрийн эзний бичгэн зөвшөөрөлтэй үед"
-            if alerts_off():
-                text += ". Мэдэгдэл өөрөө унтраалттай тул (alerts_off.txt) одоогоор илгээхгүй"
-        self.show_face_photo()
-        self.add_line(f"{time.strftime('%H:%M')} {text} · камерууд 1 минутын дотор дахин асна", "info")
 
     def toggle_full(self):
         self.full = not self.full
@@ -308,21 +296,41 @@ class Monitor:
                 del self.snaps[gone]
         self.events.configure(state="disabled")
 
-    def add_theft(self, ch: int, text: str):
+    def add_theft(self, ch: int, text: str, suspect: str = ""):
         """The theft's line with the camera's picture of that moment under it (the person boxed red: who did it).
-        A click on the picture enlarges it."""
+        Between them the suspect's own clearest faces (detect.py --suspects). A click on a picture enlarges it."""
         img, age = self.fresh(ch)  # not picture(): an enlarged or frozen picture on screen is not this moment
         if img is not None and age <= STALE_S:
-            w = max(100, self.events.winfo_width() - 8)  # the list's own width: its margins grow with the screen's scaling
-            small = cv2.resize(img, (w, max(1, img.shape[0] * w // img.shape[1])), interpolation=cv2.INTER_AREA)
-            photo = ImageTk.PhotoImage(Image.fromarray(np.ascontiguousarray(small[:, :, ::-1])))
-            self.events.configure(state="normal")
-            self.events.insert("1.0", "\n")
-            name = self.events.image_create("1.0", image=photo)
-            self.events.tag_add(name, "1.0")
-            self.events.tag_bind(name, "<Button-1>", lambda e: self.show_snap(name))
-            self.snaps[name] = (photo, ch, text, cv2.imencode(".jpg", img)[1])  # jpg: 40 full pictures would be 250 MB
+            self.add_picture(ch, text, img)
+        face = read_picture(SUSPECTS / suspect) if suspect else None
+        if face is not None:
+            self.add_picture(ch, text, face, FACE_MAX_H)
+            if suspect.endswith("-body.jpg"):
+                self.add_line(NO_FACE, "info")
         self.add_line(text, "theft")
+
+    def add_picture(self, ch: int, text: str, img: np.ndarray, max_h: int = 10_000):
+        w = max(100, self.events.winfo_width() - 8)  # the list's own width: its margins grow with the screen's scaling
+        scale = min(w / img.shape[1], max_h / img.shape[0])
+        small = cv2.resize(img, (max(1, int(img.shape[1] * scale)), max(1, int(img.shape[0] * scale))), interpolation=cv2.INTER_AREA)
+        photo = ImageTk.PhotoImage(Image.fromarray(np.ascontiguousarray(small[:, :, ::-1])))
+        self.events.configure(state="normal")
+        self.events.insert("1.0", "\n")
+        name = self.events.image_create("1.0", image=photo)
+        self.events.tag_add(name, "1.0")
+        self.events.tag_bind(name, "<Button-1>", lambda e: self.show_snap(name))
+        self.snaps[name] = (photo, ch, text, cv2.imencode(".jpg", img)[1])  # jpg: 40 full pictures would be 250 MB
+
+    def show_suspect(self):
+        """The newest suspect's picture enlarged, one from before a restart too."""
+        newest = max(SUSPECTS.glob("ch*.jpg"), key=lambda p: p.name.split("-")[1:3], default=None)
+        img = read_picture(newest) if newest else None
+        if img is None:
+            self.add_line("Сэжигтний зураг одоогоор алга", "info")
+            return
+        ch, day, at, track, kind = newest.stem.split("-")
+        text = f"{day[4:6]}/{day[6:]} {at[:2]}:{at[2:4]} Камер {ch[2:]}: сэжигтэй хүн (#{track})"
+        self.snap = (int(ch[2:]), text + (f" · {NO_FACE}" if kind == "body" else ""), img)
 
     def show_snap(self, name: str):
         if name in self.snaps:
@@ -337,7 +345,8 @@ class Monitor:
                 if name == "theft":
                     self.theft_until[ch] = time.time() + THEFT_HOLD_S
                     self.root.after(SNAP_WAIT_MS, self.add_theft, ch, f"{at} Камер {ch}: СЭЖИГТЭЙ · " + ("бараа шүүрч аваад гарсан" if "snatch" in ev.get("signals", [])
-                                                                                         else f"оноо {ev.get('score')} (#{ev.get('track')})"))
+                                                                                         else f"оноо {ev.get('score')} (#{ev.get('track')})"),
+                                    ev.get("photo", ""))
                     if not alerts_off():
                         self.root.bell()
                 elif name == "shelf_changed":

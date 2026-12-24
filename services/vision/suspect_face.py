@@ -1,19 +1,27 @@
-"""The clearest pictures of a person, kept while they are tracked, to go with a theft alert (detect.py --face-photo).
+"""The clearest pictures of a person, kept while they are tracked and saved when a theft is theirs (detect.py --suspects).
+
+camera_monitor.py shows them. They stay on the shop's PC and are deleted after KEEP_DAYS, as docs/pilot/consent.md promises.
 
 Only pixels the camera really saw: crops are enlarged, never "restored" by an AI model, which would draw a
 believable face of somebody else. No clear face = the best picture of the whole person instead.
 """
+
+import sys
+import time
+from pathlib import Path
 
 import cv2
 import numpy as np
 
 from faces import find_face, frontal
 
-KEEP = 3  # faces in one alert
+KEEP = 3  # faces in one picture
 GAP_S = 1.0  # two kept faces are at least this far apart, else all three are the same moment
 FORGET_S = 60.0  # longer than detect.py's VERIFY_WAIT_S: a theft can be reported after the person has left
 TILE_PX = 320
 BODY_MAX_PX = 1280
+KEEP_DAYS = 30
+CLEAN_EVERY_S = 3600
 
 
 def inside(x: float, y: float, box: np.ndarray) -> bool:
@@ -21,8 +29,9 @@ def inside(x: float, y: float, box: np.ndarray) -> bool:
 
 
 class SuspectFaces:
-    def __init__(self, detector):
-        self.detector = detector
+    def __init__(self, detector, folder: Path, camera: str = ""):
+        self.detector, self.folder, self.camera = detector, folder, camera or "1"
+        self.cleaned = -float(CLEAN_EVERY_S)
         self.faces: dict[int, list[tuple[float, float, np.ndarray]]] = {}  # track -> [(score, time s, crop)], best first
         self.bodies: dict[int, tuple[float, np.ndarray]] = {}  # track -> (area, crop)
         self.seen: dict[int, float] = {}
@@ -44,13 +53,16 @@ class SuspectFaces:
             if row is None:
                 continue
             x, y, w, h = row[0] + x1, row[1] + y1, row[2], row[3]
-            # Never send a bystander's face: one that also lies in somebody else's box could be theirs.
+            # Never show a bystander's face: one that also lies in somebody else's box could be theirs.
             if any(inside(x + w / 2, y + h / 2, other) for j, other in enumerate(boxes) if j != i):
                 continue
             side = max(w, h) * 0.8  # the face with some hair and chin round it
             left, up = int(max(x + w / 2 - side, 0)), int(max(y + h / 2 - side, 0))
             crop = frame[up : int(y + h / 2 + side), left : int(x + w / 2 + side)].copy()
             self.keep(track, float(min(w, h) * frontal(row)), t, crop)
+        if t - self.cleaned >= CLEAN_EVERY_S:  # by the clock, not on save: a shop with no thefts keeps the promise too
+            self.cleaned = t
+            self.clean()
         for track in [k for k, at in self.seen.items() if t - at > FORGET_S]:
             for kept in (self.seen, self.faces, self.bodies):
                 kept.pop(track, None)
@@ -62,6 +74,28 @@ class SuspectFaces:
             return
         kept = [f for f in kept if abs(f[1] - t) >= GAP_S] + [(score, t, crop)]
         self.faces[track] = sorted(kept, key=lambda f: -f[0])[:KEEP]
+
+    def clean(self) -> None:
+        for old in self.folder.glob("*.jpg"):
+            try:
+                if time.time() - old.stat().st_mtime > KEEP_DAYS * 86400:
+                    old.unlink()
+            except OSError:  # another camera's process deleted it first
+                pass
+
+    def save(self, track: int) -> dict:
+        """Writes the pictures to the folder; {"photo": file name, "face": clear face or not} for the theft's log line."""
+        jpg, has_face = self.photo(track)
+        if not jpg:
+            return {}
+        name = f"ch{self.camera}-{time.strftime('%Y%m%d-%H%M%S')}-{track}-{'face' if has_face else 'body'}.jpg"
+        try:
+            self.folder.mkdir(parents=True, exist_ok=True)
+            (self.folder / name).write_bytes(jpg)
+        except OSError as err:  # a full disk must not stop the theft watch
+            print(f"suspect picture not saved ({type(err).__name__})", file=sys.stderr)
+            return {}
+        return {"photo": name, "face": has_face}
 
     def photo(self, track: int) -> tuple[bytes, bool]:
         """(JPEG, True) with the best faces side by side, (JPEG, False) of the whole person, or (b"", False)."""

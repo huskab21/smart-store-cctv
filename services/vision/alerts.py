@@ -48,8 +48,6 @@ def send_telegram(token: str, chat_id: str, text: str, jpg: bytes = b"") -> None
     except (urllib.error.URLError, TimeoutError) as err:
         # The event line is already in the log; only say the message did not go out (never print the token).
         print(f"Telegram: could not send the alert ({type(err).__name__})", file=sys.stderr)
-        if jpg:  # a lost picture must not lose the alert itself
-            send_telegram(token, chat_id, text)
 
 
 def notify(text: str, jpg: bytes = b"", popup: bool = True) -> None:

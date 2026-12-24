@@ -69,10 +69,10 @@ services/vision/pose_rate.txt
 services/vision/threshold.txt
 services/vision/main.txt
 services/vision/alerts_off.txt
-services/vision/face_photo.txt
 services/vision/zones/
 services/vision/zone-*.json
 services/vision/live/
+services/vision/suspects/
 services/vision/upload_queue/
 services/vision/clips/
 services/vision/backup/
