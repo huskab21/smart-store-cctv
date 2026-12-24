@@ -14,9 +14,12 @@ import json
 import os
 import sys
 import time
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
+
+from footfall_page import footfall_page, parse_span
 
 PLACE_TEXT = {"pocket": "халаасандаа", "chest": "хувцасныхаа дотор", "bag": "цүнхэндээ"}
 VERDICTS = {"theft": "Хулгай", "false": "Буруу дохио"}
@@ -72,10 +75,12 @@ def page(alerts: list[dict]) -> str:
 <style>body{{font-family:system-ui,sans-serif;max-width:720px;margin:0 auto;padding:16px}}
 article{{border:1px solid #ddd;border-radius:8px;padding:12px;margin:12px 0}}video{{width:100%}}
 button{{font-size:16px;margin:8px 8px 0 0;padding:8px 14px}}</style></head>
-<body><h1>Сэжигтэй үйлдлүүд</h1>{body}</body></html>"""
+<body><h1>Сэжигтэй үйлдлүүд</h1><p><a href="/footfall">Хүний урсгал →</a></p>{body}</body></html>"""
 
 
-def make_handler(root: Path, password: str) -> type[BaseHTTPRequestHandler]:
+def make_handler(root: Path, password: str, footfall: Path | None = None) -> type[BaseHTTPRequestHandler]:
+    footfall = footfall or root / "footfall"
+
     class Handler(BaseHTTPRequestHandler):
         def authorised(self) -> bool:
             sent = self.headers.get("Authorization", "")
@@ -102,6 +107,10 @@ def make_handler(root: Path, password: str) -> type[BaseHTTPRequestHandler]:
                 return
             if self.path == "/":
                 return self.send(200, page(read_alerts(root)).encode(), "text/html; charset=utf-8")
+            url = urlparse(self.path)
+            if url.path == "/footfall":
+                start, end, by = parse_span(parse_qs(url.query), datetime.now())
+                return self.send(200, footfall_page(footfall, start, end, by).encode(), "text/html; charset=utf-8")
             clip = clip_path(root, self.path.removeprefix("/clips/")) if self.path.startswith("/clips/") else None
             if not clip:
                 return self.send(404, b"not found", "text/plain")
@@ -134,13 +143,14 @@ def main() -> int:
     ap.add_argument("--root", type=Path, required=True, help="the same folder clip_worker.py uses")
     ap.add_argument("--host", default="127.0.0.1", help="put HTTPS (e.g. Caddy) in front; Basic auth over plain HTTP leaks the password")
     ap.add_argument("--port", type=int, default=8080)
+    ap.add_argument("--footfall", type=Path, help="footfall_run.py's --out folder (default: <root>/footfall)")
     args = ap.parse_args()
     password = os.environ.get("DASHBOARD_PASSWORD", "")
     if len(password) < 12:
         print("set DASHBOARD_PASSWORD (12+ characters): the page shows customer video", file=sys.stderr)
         return 1
     print(f"dashboard on http://{args.host}:{args.port}", flush=True)
-    ThreadingHTTPServer((args.host, args.port), make_handler(args.root, password)).serve_forever()
+    ThreadingHTTPServer((args.host, args.port), make_handler(args.root, password, args.footfall)).serve_forever()
     return 0
 
 
