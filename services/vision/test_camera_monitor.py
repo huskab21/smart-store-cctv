@@ -2,10 +2,12 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 
 import camera_monitor as cm
+import multi_cam as mc
 
 
 class TheftPicture(unittest.TestCase):
@@ -43,6 +45,22 @@ class TheftPicture(unittest.TestCase):
             self.assertEqual(m.snaps, {})
         finally:
             m.root.destroy()
+
+
+class FacePhotoSwitch(unittest.TestCase):
+    def test_button_switches_the_file_multi_cam_reads(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(cm, "APP", Path(tmp)), mock.patch.object(mc, "APP", Path(tmp)):
+            m = cm.Monitor()
+            try:
+                self.assertIn("унтраалттай", m.face_button.cget("text"))
+                m.face_button.invoke()
+                self.assertTrue(mc.face_photo())
+                self.assertIn("АСААЛТТАЙ", m.face_button.cget("text"))
+                m.face_button.invoke()
+                self.assertFalse(mc.face_photo())
+                self.assertIn("унтраалттай", m.face_button.cget("text"))
+            finally:
+                m.root.destroy()
 
 
 PHOTO = Path(cm.APP) / "watchlist" / "turshilt.jpg"  # this PC's own test face

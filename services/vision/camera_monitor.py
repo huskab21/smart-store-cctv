@@ -29,7 +29,7 @@ import mark
 from box_log import BoxReader
 from labels import draw_people
 from live_picture import LiveReader
-from multi_cam import APP, LIVE, LOGS, alerts_off, read_channels
+from multi_cam import APP, LIVE, LOGS, alerts_off, face_photo, read_channels
 
 STALE_S = 20  # no new picture this long: the camera is not being watched (stream down, detector restarting)
 THEFT_HOLD_S = 60  # a tile stays «сэжигтэй» this long after a theft
@@ -144,6 +144,10 @@ class Monitor:
         self.events.pack(fill="both", expand=True, padx=12)
         tk.Button(side, text="✕ Гарах", font=("Segoe UI", 13, "bold"), bg="#2b2b2b", fg="white", relief="flat",
                   command=self.root.destroy).pack(fill="x", padx=12, pady=12)
+        self.face_button = tk.Button(side, font=("Segoe UI", 11, "bold"), fg="white", relief="flat", takefocus=0,
+                                     command=self.toggle_face_photo)
+        self.face_button.pack(fill="x", padx=12)
+        self.show_face_photo()
         self.add_line(f"{time.strftime('%H:%M')} Хяналт эхэллээ: камер {', '.join(map(str, self.channels))}", "info")
 
         # Rewind: still = the frozen or recorded picture shown instead of the live one (None = live).
@@ -177,6 +181,25 @@ class Monitor:
         self.root.bind("q", lambda e: self.root.destroy())
         self.layout = (1, 1, 1, 1)
         self.tick()
+
+    def show_face_photo(self):
+        on = face_photo()
+        self.face_button.configure(text=f"📷 Царайны зураг Telegram руу: {'АСААЛТТАЙ' if on else 'унтраалттай'}",
+                                   bg="#166534" if on else "#2b2b2b", wraplength=290)
+
+    def toggle_face_photo(self):
+        """face_photo.txt on / off: multi_cam.py sees it within 30 s and restarts the cameras with it."""
+        switch = APP / "face_photo.txt"
+        if face_photo():
+            switch.unlink()
+            text = "Царайны зураг илгээхийг унтраалаа"
+        else:
+            switch.touch()
+            text = "Царайны зураг илгээхийг асаалаа: зөвхөн дэлгүүрийн эзний бичгэн зөвшөөрөлтэй үед"
+            if alerts_off():
+                text += ". Мэдэгдэл өөрөө унтраалттай тул (alerts_off.txt) одоогоор илгээхгүй"
+        self.show_face_photo()
+        self.add_line(f"{time.strftime('%H:%M')} {text} · камерууд 1 минутын дотор дахин асна", "info")
 
     def toggle_full(self):
         self.full = not self.full

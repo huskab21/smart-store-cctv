@@ -77,7 +77,7 @@ def main() -> int:
     LOGS.mkdir(exist_ok=True)
     ZONES.mkdir(exist_ok=True)
     LIVE.mkdir(exist_ok=True)
-    running: dict[int, tuple[subprocess.Popen, float, object]] = {}  # channel -> (process, (zone mtime, threshold, main stream), log file)
+    running: dict[int, tuple[subprocess.Popen, tuple, object]] = {}  # channel -> (process, (zone mtime, threshold, main stream, face photo), log file)
     stopped_at: dict[int, float] = {}
     while True:
         channels = read_channels(APP / "cameras.txt")
@@ -89,12 +89,13 @@ def main() -> int:
         # trail the people at any rate.txt above 2. Four take 113 ms; only for a PC with cores to spare.
         threads = round(read_rate(APP / "threads.txt", 1))
         device = (APP / "device.txt").read_text(encoding="utf-8").strip() if (APP / "device.txt").exists() else "CPU"
+        faces = face_photo()
         for ch in channels:
             zone = ZONES / f"ch{ch}.json"
             proc = running.get(ch)
-            if proc and proc[0].poll() is None and zone.exists() and (zone.stat().st_mtime, threshold, ch in main) == proc[1]:
-                continue  # running on its current zone, threshold and stream
-            if proc and proc[0].poll() is None:  # zone re-saved or deleted, threshold.txt or main.txt changed: restart on the new one
+            if proc and proc[0].poll() is None and zone.exists() and (zone.stat().st_mtime, threshold, ch in main, faces) == proc[1]:
+                continue  # running on its current zone, threshold, stream and face photo switch
+            if proc and proc[0].poll() is None:  # zone re-saved or deleted, threshold.txt, main.txt or face_photo.txt changed: restart on the new one
                 proc[0].kill()
                 proc[0].wait()
             if proc:
@@ -106,9 +107,9 @@ def main() -> int:
             log = open(LOGS / f"detect-ch{ch}.log", "a", encoding="utf-8")
             log.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} start camera {ch}\n")
             log.flush()
-            p = subprocess.Popen(command(base, ch, rate, pose_rate, alerts_off(), device, threshold, ch in main, threads, face_photo()), cwd=APP, stdout=log, stderr=log,
+            p = subprocess.Popen(command(base, ch, rate, pose_rate, alerts_off(), device, threshold, ch in main, threads, faces), cwd=APP, stdout=log, stderr=log,
                                  creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-            running[ch] = (p, (zone.stat().st_mtime, threshold, ch in main), log)
+            running[ch] = (p, (zone.stat().st_mtime, threshold, ch in main, faces), log)
             stopped_at.pop(ch, None)
             print(f"{time.strftime('%H:%M:%S')} camera {ch} started (pid {p.pid})", flush=True)
         for ch in [c for c in running if c not in channels]:  # taken out of cameras.txt
