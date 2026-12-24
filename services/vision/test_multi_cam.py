@@ -38,6 +38,7 @@ class MultiCam(unittest.TestCase):
         self.assertEqual(cmd[cmd.index("--threshold") + 1], "10")
         self.assertEqual(mc.command(BASE, 5, 0.5, threshold=13)[-1], "13")
         self.assertIn("subtype=1", cmd[2])
+        self.assertEqual(cmd[cmd.index("--suspects") + 1], str(mc.SUSPECTS))
         self.assertIn("channel=5&subtype=0", mc.command(BASE, 5, 0.5, main=True)[2])
         self.assertNotIn("--no-alerts", cmd)
         self.assertIn("--no-alerts", mc.command(BASE, 5, 0.5, quiet=True))

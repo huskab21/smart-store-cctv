@@ -65,6 +65,11 @@ decisions live here and in PRs. Update this file in the PR that changes a decisi
   missed with it, 5 of those 8 caught without it on replay; one normal clip then alerts). Its 16 marked clips (14 thefts,
   2 normal) are on the Drive in `pilot-nest-2026-12-21/labeled/`, the model taught with them is `models/actions-2026-12-21d.json`
   (unseen clips, `detect.py` reader: 6 of those 14 thefts at bar 0.68; all 219 clips: 64 of 124 thefts, 4 of 95 normal clips alert).
+- Suspect pictures (2026-12-24): with each theft `detect.py --suspects` (`suspect_face.py`, always on under `multi_cam.py`) saves the
+  person's 1-3 clearest faces to `suspects/`, or the whole person («Тод царай олдсонгүй»). `camera_monitor.py` shows them under the
+  theft; its button «Сэжигтний царай» enlarges the newest. They stay on the shop PC (not Telegram, owner's choice), 30 days. Only
+  pixels the camera saw: no AI face restoration (GFPGAN, CodeFormer...), it can draw somebody else's face. A face that also lies
+  in another person's box is skipped. For bigger faces put the camera in `main.txt`.
 - Footfall (2026-12-23, `docs/footfall.md`): `footfall_run.py` counts people crossing a painted line on one camera
   (RF-DETR + ByteTrack + supervision `LineZone`, feet anchor, 2 frames on the new side), separate from `detect.py`.
   ByteTrack starts a track at `--conf` (`footfall.make_tracker`): its 0.7 default left half the people untracked.
@@ -81,7 +86,7 @@ decisions live here and in PRs. Update this file in the PR that changes a decisi
 ```bash
 node --test landing/demo/*.test.js landing/shelf/*.test.js landing/app/my-shop/*.test.mjs tools/*.test.mjs
 (cd landing && npm run lint && npm run build)
-cd services/vision && .venv/bin/python -m unittest test_faces test_detect test_rules test_actions test_cloud test_action_model test_train test_updater test_shelf test_clips test_live_capture test_mark test_box_log test_shelf_proof test_footfall
+cd services/vision && .venv/bin/python -m unittest test_faces test_detect test_rules test_actions test_cloud test_action_model test_train test_updater test_shelf test_clips test_live_capture test_mark test_box_log test_shelf_proof test_footfall test_suspect_face test_multi_cam
 ```
 
 On Windows the Python is `.venv/Scripts/python` (Git Bash) and `data/` is a plain folder unless you link it.

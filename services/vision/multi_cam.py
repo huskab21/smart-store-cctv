@@ -27,6 +27,7 @@ from score import ALERT_THRESHOLD
 APP = Path(__file__).resolve().parent
 ZONES = APP / "zones"
 LOGS = APP / "logs"
+SUSPECTS = APP / "suspects"  # face pictures of people with a theft (suspect_face.py, camera_monitor.py)
 LIVE = APP / "live"  # ch<N>.raw: each camera's picture with boxes and labels (live_picture.py, camera_monitor.py)
 RESTART_S = 10
 SCAN_S = 30
@@ -63,7 +64,7 @@ def command(base: str, channel: int, rate: float, pose_rate: float = 10, quiet: 
     url = channel_url(base, channel)
     return [sys.executable, str(APP / "detect.py"), url.replace("subtype=1", "subtype=0") if main else url, "--zone", str(ZONES / f"ch{channel}.json"),
             "--rate", str(rate), "--threads", str(threads), "--device", device, "--pose-rate", str(pose_rate), "--camera", str(channel),
-            "--live", str(LIVE / f"ch{channel}.raw"), "--threshold", str(threshold)] + (["--no-alerts"] if quiet else [])
+            "--live", str(LIVE / f"ch{channel}.raw"), "--suspects", str(SUSPECTS), "--threshold", str(threshold)] + (["--no-alerts"] if quiet else [])
 
 
 def main() -> int:

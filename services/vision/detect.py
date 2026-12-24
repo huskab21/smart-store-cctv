@@ -25,9 +25,10 @@ from box_log import BoxWriter
 from action_watch import ActionWatch
 from alerts import notify
 from detector import MotionGate, detect_people, load_detector
-from faces import FaceWatch
+from faces import FaceWatch, load_models
 from labels import FLAG_S, draw_people, find_font, person_label
 from live_picture import LiveWriter
+from suspect_face import SuspectFaces
 
 ALERT_GAP_S = 60.0  # seconds between two alerts about the same person
 # --verify-shelf: a person still at the shelf this long after a theft gets the alert anyway. 30, not 15: the reader of
@@ -205,6 +206,8 @@ def main() -> int:
     ap.add_argument("--camera", default="", help="camera name put in every event line and alert, e.g. 5 (multi_cam.py sets it)")
     ap.add_argument("--no-alerts", action="store_true", help="log only: no popup or Telegram for thefts (multi_cam.py sets it "
                     "while alerts_off.txt exists); the events still go to the log and camera_monitor.py")
+    ap.add_argument("--suspects", type=Path, help="folder for the clearest face pictures of each person with a theft, the whole "
+                    "person if no face was clear (suspect_face.py); camera_monitor.py shows them, they stay on this PC")
     ap.add_argument("--boxes", type=Path, help="folder that keeps what was drawn on each analysed frame (box_log.py), "
                     "so camera_monitor.py can show the tags again when the owner rewinds")
     ap.add_argument("--live", type=Path, help="write the labelled picture to this file, a live_picture.py map "
@@ -223,6 +226,12 @@ def main() -> int:
     except (OSError, ValueError) as err:
         print(f"bad --watchlist: {err}", file=sys.stderr)
         return 1
+    suspects = None
+    if args.suspects:
+        try:
+            suspects = SuspectFaces(load_models()[0], args.suspects, args.camera)
+        except (OSError, cv2.error) as err:  # first run with no internet: the theft watch goes on without pictures
+            print(f"--suspects is off: no face model ({type(err).__name__})", file=sys.stderr)
     try:
         actions = ActionWatch(args.actions, args.actions_min) if args.actions and not args.no_actions else None
     except (OSError, ValueError, ImportError) as err:
@@ -319,7 +328,7 @@ def main() -> int:
         """spots: --verify-shelf's (lighter, darker) pixel counts of each pick spot, in the log to tune that check."""
         flagged[track] = now_s + FLAG_S
         at = emit({"t": at_s, "track": track, "event": "theft", "score": hit["score"], "signals": hit["signals"],
-                   **({"spots": spots} if spots else {})}, args.clip_start)
+                   **({"spots": spots} if spots else {}), **(suspects.save(track) if suspects else {})}, args.clip_start)
         alert(track, at_s, f"{at} {theft_text(hit)} (#{track}){detail}")
 
     def ask_model(track: int, at_s: float, landmarks, zones: tuple[str, ...]) -> None:
@@ -415,6 +424,8 @@ def main() -> int:
             stats[2] += time.monotonic() - began
             detections = tracker.update(found_now)
             detections = detections[detections.tracker_id >= 0]  # -1 = not yet confirmed
+        if suspects:
+            suspects.see(frame, detections.tracker_id, detections.xyxy.reshape(-1, 4), started if clock else index / fps)
         # Centre, not feet: the camera looks down at the shelf, so feet rarely fall inside the painted part.
         centre = detections.xyxy.reshape(-1, 4)[:, :2] / 2 + detections.xyxy.reshape(-1, 4)[:, 2:] / 2
         in_zone = painted[centre[:, 1].astype(int).clip(0, height - 1), centre[:, 0].astype(int).clip(0, width - 1)] > 0
@@ -510,7 +521,7 @@ def main() -> int:
                 if hit and t - alerted.get(hit[1], -ALERT_GAP_S) >= ALERT_GAP_S:
                     flagged[hit[1]] = t + FLAG_S
                     at = emit({"t": hit[0], "track": hit[1], "event": "theft", "score": 10, "signals": ["shelf_taken", "hand_hidden"],
-                               "part": number}, args.clip_start)
+                               "part": number, **(suspects.save(hit[1]) if suspects else {})}, args.clip_start)
                     alert(hit[1], t, f"{at} Хулгай: тавиураас бараа аваад халаас / цээж рүүгээ хийсэн (#{hit[1]})")
             taken = [v for v in taken if t <= v[1] + HIDE_AFTER_S
                      and not any(v[0] <= at_s <= v[1] + HIDE_AFTER_S for at_s, _ in hides)]
