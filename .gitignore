@@ -58,6 +58,8 @@ services/vision/device.txt
 services/vision/shelves.json
 # Footfall counts of the shop (footfall_run.py --out)
 services/vision/footfall/
+# The owner's answers to theft alerts (verdicts.py)
+services/vision/verdicts.csv
 services/vision/logs/
 services/vision/build/
 services/vision/dist/

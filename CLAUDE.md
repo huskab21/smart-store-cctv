@@ -70,6 +70,9 @@ decisions live here and in PRs. Update this file in the PR that changes a decisi
   theft; its button «Сэжигтний царай» enlarges the newest. They stay on the shop PC (not Telegram, owner's choice), 30 days. Only
   pixels the camera saw: no AI face restoration (GFPGAN, CodeFormer...), it can draw somebody else's face. A face that also lies
   in another person's box is skipped. For bigger faces put the camera in `main.txt`.
+- Alert answers (2026-12-25): under each theft in `camera_monitor.py` the owner presses «✔ Зөв» / «✘ Буруу дохио»; `verdicts.py` appends to
+  `verdicts.csv` on the shop PC (last answer counts), the list's top shows the share that was right. That is the pilot's real precision.
+  A camera with no new picture for 60 s is listed as stopped, and `detect.py` stops the live picture when its analysis hangs.
 - Footfall (2026-12-23, `docs/footfall.md`): `footfall_run.py` counts people crossing a painted line on one camera
   (RF-DETR + ByteTrack + supervision `LineZone`, feet anchor, 2 frames on the new side), separate from `detect.py`.
   ByteTrack starts a track at `--conf` (`footfall.make_tracker`): its 0.7 default left half the people untracked.

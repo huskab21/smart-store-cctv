@@ -5,6 +5,8 @@ or red «Сэжигтэй» with their score; the painted shelf zone is not draw
 10 points) names the tile «сэжигтэй» for a minute (owner, 2026-12-19: no red frame, not the word theft) and goes to the list on the right with the camera and time
 and the camera's picture of that moment (owner, 2026-12-22: instead of the red popup; click it to enlarge); hiding
 signs under that and shelf parts that changed (shelf_change.py) are listed in orange.
+Under each theft the owner presses «Зөв» or «Буруу дохио» (verdicts.py); the top of the list shows how many were right.
+A camera with no new picture for STOPPED_S gets a line in the list when it stops and when it is back.
 Click a tile to enlarge it, click again (or Esc) for all cameras. F11 full screen, Q quits.
 The bar under the picture rewinds recorder.py's buffer: «Зогсоох» (or Space) freezes the picture, the arrows step
 back and forth; the bar shows the camera's clock of that moment, the time to give mark.py for a missed theft.
@@ -26,12 +28,14 @@ from PIL import Image, ImageDraw, ImageFont, ImageTk
 
 import faces
 import mark
+import verdicts
 from box_log import BoxReader
 from labels import draw_people
 from live_picture import LiveReader
 from multi_cam import APP, LIVE, LOGS, SUSPECTS, alerts_off, read_channels
 
 STALE_S = 20  # no new picture this long: the camera is not being watched (stream down, detector restarting)
+STOPPED_S = 60  # ... and this long gets a line in the list: a restart (10 s + loading the model) is no news
 THEFT_HOLD_S = 60  # a tile stays «сэжигтэй» this long after a theft
 MAX_EVENTS = 40
 NO_FACE = "Тод царай олдсонгүй"
@@ -40,6 +44,7 @@ SNAP_WAIT_MS = 500  # the log line is written just before the person's box turns
 BAR_H = 54  # the rewind bar under the picture
 BG, PANEL, RED, ORANGE, GREY = "#0b0b0b", "#161616", "#dc2626", "#f59e0b", "#9ca3af"
 FONT = next((f for f in ("C:/Windows/Fonts/segoeui.ttf", "C:/Windows/Fonts/arial.ttf") if Path(f).exists()), None)
+VERDICTS = APP / "verdicts.csv"
 SIGN_TEXT = {"suspicious": "нуусан", "model": "AI: нуух хөдөлгөөн"}
 
 
@@ -130,6 +135,9 @@ class Monitor:
         self.readers = {ch: LiveReader(LIVE / f"ch{ch}.raw") for ch in self.channels}
         self.cache: dict[int, tuple[float, object]] = {}  # channel -> (when it arrived, BGR picture)
 
+        self.began, self.check_at = time.time(), 0.0
+        self.stopped: set[int] = set()  # cameras already listed as stopped
+
         self.root = tk.Tk()
         self.root.title("Хяналтын дэлгэц")
         self.root.configure(bg=BG)
@@ -147,6 +155,9 @@ class Monitor:
         side.pack(side="right", fill="y")
         side.pack_propagate(False)
         tk.Label(side, text="Үйл явдал", font=("Segoe UI", 16, "bold"), fg="white", bg=PANEL).pack(anchor="w", padx=12, pady=(12, 4))
+        self.right = tk.Label(side, font=("Segoe UI", 10), fg=GREY, bg=PANEL, wraplength=306, justify="left")
+        self.right.pack(anchor="w", padx=12)
+        self.show_tally()
         self.events = tk.Text(side, bg=PANEL, fg="white", font=("Segoe UI", 11), bd=0, wrap="word", state="disabled")
         self.events.tag_configure("theft", foreground=RED, font=("Segoe UI", 12, "bold"))
         self.events.tag_configure("sign", foreground=ORANGE)
@@ -296,9 +307,57 @@ class Monitor:
                 del self.snaps[gone]
         self.events.configure(state="disabled")
 
-    def add_theft(self, ch: int, text: str, suspect: str = ""):
+    def show_tally(self):
+        try:
+            right, answered = verdicts.tally(VERDICTS)
+        except (OSError, KeyError, ValueError):  # opened in Excel or edited by hand: the watch goes on
+            return
+        self.right.configure(text=f"Зөв дохио: {right} / {answered} ({right / answered:.0%})" if answered else "Дохио бүрийн доор зөв, бурууг нь дарна уу")
+
+    def add_verdict(self, ch: int, event: dict):
+        """The two answer buttons of one theft; the pressed one stays coloured and can be changed."""
+        row = tk.Frame(self.events, bg=PANEL)
+        buttons = {}
+
+        def answer(verdict: str):
+            try:
+                verdicts.save(VERDICTS, ch, event, verdict)
+            except OSError:  # Excel locks a file it has open
+                self.add_line("Хариулт хадгалагдсангүй: verdicts.csv өөр програмд нээлттэй бол хаагаад дахин дарна уу", "sign")
+                return
+            for key, b in buttons.items():
+                b.configure(bg="#2b2b2b" if key != verdict else "#15803d" if key == "theft" else "#b45309")
+            self.show_tally()
+
+        for key, text in verdicts.TEXT.items():
+            buttons[key] = tk.Button(row, text=text, font=("Segoe UI", 10, "bold"), bg="#2b2b2b", fg="white", relief="flat",
+                                     takefocus=0, command=lambda k=key: answer(k))
+            buttons[key].pack(side="left", padx=(0, 6), pady=(2, 8))
+        self.events.configure(state="normal")
+        self.events.insert("1.0", "\n")
+        self.events.window_create("1.0", window=row)
+        self.events.configure(state="disabled")
+
+    def note_stopped(self):
+        """A line when a camera's pictures stop and when they are back: a dead camera looks like a quiet shop."""
+        for ch in self.channels:
+            self.fresh(ch)
+            last = max(self.cache.get(ch, (0, None))[0], self.began)
+            stopped = time.time() - last > STOPPED_S
+            if stopped and ch not in self.stopped:
+                self.stopped.add(ch)
+                self.add_line(f"{time.strftime('%H:%M', time.localtime(last))} Камер {ch}: хяналт зогссон, зураг ирэхгүй байна", "sign")
+                if not alerts_off():
+                    self.root.bell()
+            elif not stopped and ch in self.stopped:
+                self.stopped.remove(ch)
+                self.add_line(f"{time.strftime('%H:%M')} Камер {ch}: хяналт сэргэлээ", "info")
+
+    def add_theft(self, ch: int, text: str, suspect: str = "", event: dict | None = None):
         """The theft's line with the camera's picture of that moment under it (the person boxed red: who did it).
         Between them the suspect's own clearest faces (detect.py --suspects). A click on a picture enlarges it."""
+        if event:
+            self.add_verdict(ch, event)
         img, age = self.fresh(ch)  # not picture(): an enlarged or frozen picture on screen is not this moment
         if img is not None and age <= STALE_S:
             self.add_picture(ch, text, img)
@@ -346,7 +405,7 @@ class Monitor:
                     self.theft_until[ch] = time.time() + THEFT_HOLD_S
                     self.root.after(SNAP_WAIT_MS, self.add_theft, ch, f"{at} Камер {ch}: СЭЖИГТЭЙ · " + ("бараа шүүрч аваад гарсан" if "snatch" in ev.get("signals", [])
                                                                                          else f"оноо {ev.get('score')} (#{ev.get('track')})"),
-                                    ev.get("photo", ""))
+                                    ev.get("photo", ""), ev)
                     if not alerts_off():
                         self.root.bell()
                 elif name == "shelf_changed":
@@ -399,6 +458,9 @@ class Monitor:
     def tick(self):
         began = time.perf_counter()
         self.read_events()
+        if time.time() >= self.check_at:
+            self.check_at = time.time() + 1
+            self.note_stopped()
         # From the window, not the label: a label sized by its own picture would grow every tick.
         w = max(self.root.winfo_width() - 330, 100)
         h = max(self.root.winfo_height() - BAR_H, 100)

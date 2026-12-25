@@ -385,6 +385,8 @@ def main() -> int:
 
     history: deque = deque(maxlen=8)  # the last analyses' overlays, for the late live picture
 
+    hung_s = max(20, 3 / args.rate)
+
     def live_loop() -> None:
         seen = 0
         late: deque = deque()  # (arrival s, picture), each shown LIVE_DELAY_S later
@@ -397,6 +399,8 @@ def main() -> int:
             while late and late[0][0] <= clock() - LIVE_DELAY_S:
                 at, picture = late.popleft()
                 known = list(history)
+                if known and at - known[-1][3] > hung_s:
+                    continue  # the analysis hangs: no picture, so the monitor says the camera is not watched
                 before = [o for o in known if o[3] <= at]
                 after = [o for o in known if o[3] > at]
                 if before:  # no analysis after it yet (slow PC): the old guess by speed

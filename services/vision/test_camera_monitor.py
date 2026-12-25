@@ -74,6 +74,51 @@ class SuspectPicture(unittest.TestCase):
                 m.root.destroy()
 
 
+class Verdict(unittest.TestCase):
+    def test_answer_is_saved_can_be_changed_and_is_counted(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(cm, "VERDICTS", Path(tmp) / "verdicts.csv"):
+            m = cm.Monitor()
+            try:
+                for track in (3, 4):
+                    m.add_theft(m.channels[0], "theft", "", {"at": "2026-12-25 11:02:03", "track": track, "score": 10, "signals": ["a", "b"]})
+                rows = [m.root.nametowidget(w) for w in m.events.window_names()]
+                self.assertEqual(len(rows), 2)
+                yes, no = rows[0].winfo_children()
+                yes.invoke()
+                no.invoke()  # a changed mind: one alert, the last answer
+                self.assertIn("0 / 1", m.right.cget("text"))
+                rows[1].winfo_children()[0].invoke()
+                self.assertIn("1 / 2 (50%)", m.right.cget("text"))
+                with mock.patch.object(cm.verdicts, "save", side_effect=PermissionError):  # open in Excel
+                    yes.invoke()
+                self.assertIn("хадгалагдсангүй", m.events.get("1.0", "1.end"))
+                self.assertIn("1 / 2", m.right.cget("text"))
+            finally:
+                m.root.destroy()
+
+
+class Stopped(unittest.TestCase):
+    def test_a_camera_that_stops_and_comes_back_is_listed_once_each(self):
+        m = cm.Monitor()
+        try:
+            ch = m.channels[0]
+            m.channels = [ch]
+            pictures = []
+            m.readers[ch] = type("Reader", (), {"read": lambda self: pictures.pop() if pictures else None})()
+            before = m.events.get("1.0", "end")
+            m.note_stopped()  # just opened: not yet
+            self.assertEqual(m.events.get("1.0", "end"), before)
+            m.began -= cm.STOPPED_S + 1
+            m.note_stopped()
+            m.note_stopped()
+            self.assertEqual(m.events.get("1.0", "end").count("зогссон"), 1)
+            pictures.append(np.zeros((360, 640, 3), np.uint8))
+            m.note_stopped()
+            self.assertIn("сэргэлээ", m.events.get("1.0", "1.end"))
+        finally:
+            m.root.destroy()
+
+
 PHOTO = Path(cm.APP) / "watchlist" / "turshilt.jpg"  # this PC's own test face
 
 
